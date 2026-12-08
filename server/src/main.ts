@@ -28,9 +28,31 @@ function regelmaessig(name: string, ms: number, fn: () => Promise<unknown>): voi
   setInterval(() => void fn().catch((f) => log(`${name} fehlgeschlagen`, f)), ms).unref();
 }
 
+/**
+ * Prüft, ob Pictscher in einen Ordner schreiben darf. Häufigster Einrichtungsfehler: Docker legt fehlende
+ * Ordner als root an, Pictscher läuft aber als normaler Benutzer (z. B. 99:100 auf Unraid).
+ */
+async function beschreibbar(ordner: string, wozu: string): Promise<void> {
+  try {
+    await fs.mkdir(ordner, { recursive: true });
+    const probe = `${ordner}/.pictscher-schreibtest-${process.pid}`;
+    await fs.writeFile(probe, '');
+    await fs.rm(probe);
+  } catch (f) {
+    const wer = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid?.()}` : 'diesen Benutzer';
+    throw new Error(
+      `Pictscher darf nicht in ${ordner} (${wozu}) schreiben. ` +
+        `Lösung auf dem NAS: chown -R ${wer} <Ordner auf dem NAS, der auf ${ordner} zeigt>. ` +
+        `Ursprünglicher Fehler: ${(f as Error).message}`,
+    );
+  }
+}
+
 try {
+  await beschreibbar(config.bibliothekPfad, 'deine Fotos');
+  await beschreibbar(config.datenPfad, 'Vorschaubilder und Einstellungen');
   await migrieren((t) => app.log.info(t));
-  await Promise.all([config.bibliothekPfad, pfade.vorschau, pfade.video, pfade.temp].map((p) => fs.mkdir(p, { recursive: true })));
+  await Promise.all([pfade.vorschau, pfade.video, pfade.temp].map((p) => fs.mkdir(p, { recursive: true })));
 
   bibliothekLogSetzen(log);
   bearbeiterRegistrieren();
