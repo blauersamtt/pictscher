@@ -1,0 +1,136 @@
+import { sql, type RawBuilder } from 'kysely';
+import { db, type Benutzer, type Bibliothek, type Ordner } from '../db/db.js';
+import { nichtGefunden, verboten } from '../lib/fehler.js';
+import { relEltern } from '../lib/pfad.js';
+
+/**
+ * Rechte-Stufen: 0 = nichts, 1 = ansehen, 2 = hochladen, 3 = bearbeiten/löschen/freigeben.
+ *
+ * - Der private Bereich gehört seinem Besitzer (Stufe 3). Andere sehen nur, was er freigibt.
+ * - Familie und eingebundene Ordner: Admins haben Stufe 3, alle anderen über Freigaben.
+ * - Freigaben gelten für den Ordner und alles darunter; es zählt die höchste.
+ * - Nur-lesen-Bibliotheken (z. B. read-only eingebunden) erlauben höchstens Stufe 1.
+ * - Admins sehen private Bereiche anderer NICHT.
+ */
+export type Stufe = 0 | 1 | 2 | 3;
+export const ANSEHEN = 1, HOCHLADEN = 2, BEARBEITEN = 3;
+
+export type OrdnerMitBib = Ordner & { bib: Bibliothek };
+
+export async function ordnerLaden(id: string): Promise<OrdnerMitBib> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw nichtGefunden('Ordner nicht gefunden.');
+  const o = await db.selectFrom('ordner').selectAll().where('id', '=', id).where('vermisst_seit', 'is', null).executeTakeFirst();
+  if (!o) throw nichtGefunden('Ordner nicht gefunden.');
+  const bib = await db.selectFrom('bibliothek').selectAll().where('id', '=', o.bibliothek_id).executeTakeFirstOrThrow();
+  return { ...o, bib };
+}
+
+function grundstufe(b: Benutzer, bib: Bibliothek): Stufe {
+  if (bib.art === 'benutzer' && bib.besitzer_id === b.id) return 3;
+  if (b.ist_admin && bib.art !== 'benutzer') return 3;
+  return 0;
+}
+
+export async function stufeFuer(b: Benutzer, o: Pick<Ordner, 'bibliothek_id' | 'rel_pfad'>, bib: Bibliothek): Promise<Stufe> {
+  let stufe: number = grundstufe(b, bib);
+  if (stufe < 3) {
+    const r = await sql<{ stufe: number | null }>`
+      select max(f.stufe) as stufe from freigabe f join ordner fo on fo.id = f.ordner_id
+      where f.benutzer_id = ${b.id} and fo.bibliothek_id = ${o.bibliothek_id}
+        and (fo.rel_pfad = '' or fo.rel_pfad = ${o.rel_pfad} or starts_with(${o.rel_pfad}, fo.rel_pfad || '/'))`.execute(db);
+    stufe = Math.max(stufe, r.rows[0]?.stufe ?? 0);
+  }
+  if (bib.nur_lesen) stufe = Math.min(stufe, 1);
+  return stufe as Stufe;
+}
+
+/** Lädt einen Ordner und prüft die nötige Stufe. Wer gar nichts sehen darf, bekommt "nicht gefunden". */
+export async function ordnerMitRecht(b: Benutzer, id: string, noetig: Stufe): Promise<OrdnerMitBib & { stufe: Stufe }> {
+  const o = await ordnerLaden(id);
+  const stufe = await stufeFuer(b, o, o.bib);
+  if (stufe === 0) throw nichtGefunden('Ordner nicht gefunden.');
+  if (stufe < noetig) {
+    if (o.bib.nur_lesen) throw verboten('Dieser Ordner ist nur zum Ansehen eingebunden.');
+    throw verboten();
+  }
+  return { ...o, stufe };
+}
+
+/**
+ * SQL-Bedingung "darf Benutzer dieses Medium sehen?" für Abfragen über viele Ordner (Zeitleiste, Suche).
+ * Erwartet die Aliase o (ordner) und b (bibliothek).
+ */
+export function sichtbarSql(b: Benutzer): RawBuilder<boolean> {
+  return sql<boolean>`(
+    (b.art = 'benutzer' and b.besitzer_id = ${b.id})
+    or (${b.ist_admin} and b.art <> 'benutzer')
+    or exists (select 1 from freigabe f join ordner fo on fo.id = f.ordner_id
+      where f.benutzer_id = ${b.id} and fo.bibliothek_id = o.bibliothek_id
+        and (fo.rel_pfad = '' or o.rel_pfad = fo.rel_pfad or starts_with(o.rel_pfad, fo.rel_pfad || '/')))
+  )`;
+}
+
+export interface Bereich {
+  ordnerId: string;
+  name: string;
+  art: 'eigen' | 'familie' | 'extern' | 'geteilt';
+  von: string | null;
+  stufe: Stufe;
+}
+
+/** Die Einstiegspunkte für die Seitenleiste: eigener Bereich, Familie, eingebundene Ordner, mit mir geteilte Ordner. */
+export async function bereicheFuer(b: Benutzer): Promise<Bereich[]> {
+  const bereiche: Bereich[] = [];
+  const bibs = await db.selectFrom('bibliothek').selectAll().orderBy('name').execute();
+  const wurzeln = await db.selectFrom('ordner').select(['id', 'bibliothek_id']).where('rel_pfad', '=', '').execute();
+  const wurzelVon = new Map(wurzeln.map((w) => [w.bibliothek_id, w.id]));
+  const ganzeBibs = new Set<string>();
+
+  for (const bib of bibs) {
+    const wurzelId = wurzelVon.get(bib.id);
+    if (!wurzelId) continue;
+    const stufe = await stufeFuer(b, { bibliothek_id: bib.id, rel_pfad: '' }, bib);
+    if (stufe === 0) continue;
+    ganzeBibs.add(bib.id);
+    const art = bib.art === 'benutzer' ? (bib.besitzer_id === b.id ? 'eigen' : 'geteilt') : bib.art;
+    bereiche.push({ ordnerId: wurzelId, name: bib.art === 'benutzer' && bib.besitzer_id === b.id ? 'Meine Fotos' : bib.name, art, von: null, stufe });
+  }
+
+  // Freigaben auf Unterordner, deren Eltern ich nicht sehe: eigene Einstiegspunkte
+  const freigaben = await db.selectFrom('freigabe as f')
+    .innerJoin('ordner as o', 'o.id', 'f.ordner_id')
+    .innerJoin('bibliothek as bib', 'bib.id', 'o.bibliothek_id')
+    .leftJoin('benutzer as besitzer', 'besitzer.id', 'bib.besitzer_id')
+    .select(['o.id', 'o.name', 'o.rel_pfad', 'o.bibliothek_id', 'besitzer.anzeigename as von'])
+    .where('f.benutzer_id', '=', b.id).where('o.vermisst_seit', 'is', null).where('o.rel_pfad', '<>', '')
+    .orderBy('o.name').execute();
+  for (const f of freigaben) {
+    if (ganzeBibs.has(f.bibliothek_id)) continue;
+    const bib = bibs.find((x) => x.id === f.bibliothek_id)!;
+    if ((await stufeFuer(b, { bibliothek_id: f.bibliothek_id, rel_pfad: relEltern(f.rel_pfad) }, bib)) > 0) continue;
+    bereiche.push({ ordnerId: f.id, name: f.name, art: 'geteilt', von: f.von ?? bib.name, stufe: await stufeFuer(b, f, bib) });
+  }
+  const reihenfolge = { eigen: 0, familie: 1, extern: 2, geteilt: 3 };
+  return bereiche.sort((x, y) => reihenfolge[x.art] - reihenfolge[y.art]);
+}
+
+/** Pfad von der obersten sichtbaren Stufe bis zum Ordner, für die Brotkrumen-Navigation. */
+export async function brotkrumen(b: Benutzer, o: OrdnerMitBib): Promise<{ id: string; name: string }[]> {
+  const pfade = [''];
+  if (o.rel_pfad) {
+    const teile = o.rel_pfad.split('/');
+    for (let i = 1; i <= teile.length; i++) pfade.push(teile.slice(0, i).join('/'));
+  }
+  const ahnen = await db.selectFrom('ordner').select(['id', 'name', 'rel_pfad'])
+    .where('bibliothek_id', '=', o.bibliothek_id).where('rel_pfad', 'in', pfade).execute();
+  const nachPfad = new Map(ahnen.map((a) => [a.rel_pfad, a]));
+  const kette: { id: string; name: string }[] = [];
+  for (const p of pfade) {
+    const a = nachPfad.get(p);
+    if (!a) continue;
+    if (!kette.length && (await stufeFuer(b, { bibliothek_id: o.bibliothek_id, rel_pfad: p }, o.bib)) === 0) continue;
+    const istEigeneWurzel = p === '' && o.bib.art === 'benutzer' && o.bib.besitzer_id === b.id;
+    kette.push({ id: a.id, name: istEigeneWurzel ? 'Meine Fotos' : a.name });
+  }
+  return kette;
+}

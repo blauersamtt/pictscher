@@ -4,7 +4,7 @@
 
 Pictscher ist ein selbst gehostetes Fotosystem für NAS und Heimserver: Weboberfläche, Android-App mit Backup, **echte Ordner und Unterordner direkt im System**, Gesichtserkennung und KI-Suche, alles lokal.
 
-> **Status:** in Arbeit · Stufe 0 (Marke). Noch nicht installierbar.
+> **Status:** in Arbeit · Stufe 1 (Server und Web). Erste Testversion, noch kein offizielles Release.
 
 ## Was Pictscher anders macht
 
@@ -13,12 +13,41 @@ Pictscher ist ein selbst gehostetes Fotosystem für NAS und Heimserver: Weboberf
 - **Alles lokal.** Gesichter, Haustiere, Suche in Worten, Text in Bildern, Karte. Nichts geht in die Cloud.
 - **Läuft auch auf schwachen NAS.** Mindestens 2 Kerne und 4 GB RAM. Die KI kann auf einen stärkeren PC ausgelagert werden.
 
+## Installieren
+
+Pictscher ist nur im Heimnetz und über ein VPN wie Tailscale erreichbar, nie offen im Internet.
+
+**Mit Docker** (Synology, TrueNAS, jeder Linux-Server):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/blauersamtt/pictscher/main/docker/install.sh | sh
+```
+
+Das Skript fragt nach dem Fotoordner, legt [`docker-compose.yml`](docker/docker-compose.yml) samt `.env` an und startet Pictscher mit seiner Datenbank. Danach `http://<NAS-Adresse>:3210` öffnen: Ein Assistent führt durch die Einrichtung.
+
+**Unraid:** Vorlage [`docker/unraid/pictscher.xml`](docker/unraid/pictscher.xml). Vorher den Container `pgvector/pgvector:pg18` als Datenbank anlegen (Details stehen in der Vorlage).
+
+**Aktualisieren:** `docker compose pull && docker compose up -d`. Pictscher meldet neue Versionen in den Einstellungen.
+
 ## Inhalt
 
 | Ordner | Inhalt |
 |---|---|
+| [`server/`](server/) | Server (TypeScript, Fastify, PostgreSQL) |
+| [`web/`](web/) | Weboberfläche (SvelteKit) |
+| [`docker/`](docker/) | Compose-Datei, Installationsskript, Unraid-Vorlage |
 | [`docs/KONZEPT.md`](docs/KONZEPT.md) | Das vollständige Konzept |
 | [`brand/`](brand/) | Brandbook (`brand/index.html`), Logo, App-Icon, Design-Tokens |
+
+## Entwickeln
+
+```sh
+npm install
+npm run dev:db       # lokale Postgres-Datenbank ohne Docker
+npm run dev:server   # Server auf Port 3210
+npm run dev:web      # Weboberfläche mit Hot-Reload auf Port 5173
+npm test             # Tests (API-Tests mit PZ_TEST_DATENBANK_URL)
+```
 
 Brandbook lokal ansehen:
 
@@ -29,8 +58,8 @@ python -m http.server 8765
 
 ## Fahrplan
 
-0. **Marke:** Brandbook, Logo, App-Icon ← *jetzt*
-1. **Server und Web:** echte Ordner, Upload, Benutzer und Rechte, Installation, Unraid-Vorlage
+0. **Marke:** Brandbook, Logo, App-Icon ✓
+1. **Server und Web:** echte Ordner, Upload, Benutzer und Rechte, Installation, Unraid-Vorlage ← *jetzt*
 2. **Android-App:** Ansehen, Backup, Ordner verwalten
 3. **KI:** Gesichter, Haustiere, Suche, Text, Karte, Duplikate
 4. **Rest:** PhotoPrism-Import, Alben, Papierkorb, Erinnerungen, Bearbeiten, OIDC

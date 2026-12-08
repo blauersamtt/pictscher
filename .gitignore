@@ -1,2 +1,7 @@
 .vorschau/
 node_modules/
+.dev/
+.env.dev
+dist/
+web/build/
+web/.svelte-kit/

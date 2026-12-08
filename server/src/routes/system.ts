@@ -1,0 +1,155 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  alleSitzungenBeenden, bremsePruefen, cookieLoeschen, cookieSetzen, fehlversuchMerken, fehlversucheVergessen,
+  passwortGenug, passwortHashen, passwortPruefen, sitzungBeenden, sitzungErstellen, tokenAus,
+} from '../auth/anmeldung.js';
+import { config } from '../config.js';
+import { db, einstellungLesen, einstellungSchreiben } from '../db/db.js';
+import { stand } from '../jobs/warteschlange.js';
+import { HttpFehler, konflikt } from '../lib/fehler.js';
+import { benutzerAnlegen, familieSicherstellen } from '../library/bibliotheken.js';
+import { angemeldet, nurAdmin, pruefen } from './hilfen.js';
+
+/** Unter welchen Adressen Pictscher erreichbar ist (für die App und Hinweise in der Oberfläche). */
+export interface Adressen {
+  heimnetz: string | null;
+  tailscale: string | null;
+}
+
+const adresse = z.string().trim().max(300).regex(/^https?:\/\/[^\s]+$/i, 'muss mit http:// oder https:// beginnen').nullable().or(z.literal('').transform(() => null));
+
+// ── Update-Hinweis: einmal am Tag auf GitHub nachschauen, Fehler still ignorieren ──
+let neueste: { version: string; url: string; geprueft: number } | null = null;
+async function updatePruefen(): Promise<{ version: string; url: string } | null> {
+  if (neueste && Date.now() - neueste.geprueft < 86_400_000) return neueste.version !== config.version ? neueste : null;
+  try {
+    const r = await fetch('https://api.github.com/repos/blauersamtt/pictscher/releases/latest', {
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'pictscher' }, signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) throw new Error(String(r.status));
+    const j = (await r.json()) as { tag_name?: string; html_url?: string };
+    const version = (j.tag_name ?? '').replace(/^v/, '');
+    neueste = { version: version || config.version, url: j.html_url ?? '', geprueft: Date.now() };
+  } catch {
+    neueste = { version: config.version, url: '', geprueft: Date.now() };
+  }
+  return neueste.version !== config.version && neueste.url ? neueste : null;
+}
+
+function istNeuer(a: string, b: string): boolean {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
+
+export function benutzerAntwort(b: { id: string; benutzername: string; anzeigename: string; ist_admin: boolean }) {
+  return { id: b.id, benutzername: b.benutzername, anzeigename: b.anzeigename, istAdmin: b.ist_admin };
+}
+
+let einrichtungLaeuft = false;
+
+export async function systemRouten(app: FastifyInstance): Promise<void> {
+  app.get('/einrichtung', async () => {
+    const anzahl = await db.selectFrom('benutzer').select(db.fn.countAll<number>().as('n')).executeTakeFirstOrThrow();
+    return { eingerichtet: Number(anzahl.n) > 0, version: config.version, bibliothek: config.bibliothekPfad };
+  });
+
+  /** Erster Start: Admin anlegen, Bereiche anlegen, Adressen speichern, gleich anmelden. */
+  app.post('/einrichtung', async (req, antwort) => {
+    const e = pruefen(z.object({
+      anzeigename: z.string().trim().min(1).max(80),
+      benutzername: z.string().trim().min(2).max(32),
+      passwort: z.string(),
+      heimnetz: adresse.optional(),
+      tailscale: adresse.optional(),
+    }), req.body);
+    // Zwei gleichzeitige Einrichtungen dürfen nicht beide einen Admin anlegen
+    if (einrichtungLaeuft) throw konflikt('Die Einrichtung läuft gerade schon.');
+    einrichtungLaeuft = true;
+    let b;
+    try {
+      const anzahl = await db.selectFrom('benutzer').select(db.fn.countAll<number>().as('n')).executeTakeFirstOrThrow();
+      if (Number(anzahl.n) > 0) throw konflikt('Pictscher ist schon eingerichtet.');
+      await familieSicherstellen();
+      b = await benutzerAnlegen({ benutzername: e.benutzername, anzeigename: e.anzeigename, passwort: e.passwort, istAdmin: true }, null);
+      await einstellungSchreiben('adressen', { heimnetz: e.heimnetz ?? null, tailscale: e.tailscale ?? null } satisfies Adressen);
+    } finally {
+      einrichtungLaeuft = false;
+    }
+    const token = await sitzungErstellen(b.id, req.headers['user-agent'] ?? null);
+    cookieSetzen(antwort, token);
+    return { benutzer: benutzerAntwort(b) };
+  });
+
+  app.post('/anmelden', async (req, antwort) => {
+    const e = pruefen(z.object({ benutzername: z.string().trim().min(1).max(64), passwort: z.string().min(1).max(512), geraet: z.string().max(200).optional() }), req.body);
+    const name = e.benutzername.toLowerCase();
+    const bremse = `${req.ip}|${name}`;
+    bremsePruefen(bremse);
+    const b = await db.selectFrom('benutzer').selectAll().where('benutzername', '=', name).executeTakeFirst();
+    // Auch bei unbekanntem Namen gleich lange rechnen, damit man Namen nicht erraten kann
+    const ok = await passwortPruefen(b?.passwort_hash ?? '$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', e.passwort);
+    if (!b || !ok || b.deaktiviert_am) {
+      fehlversuchMerken(bremse);
+      throw new HttpFehler(401, 'Benutzername oder Passwort stimmt nicht.', 'anmeldung_falsch');
+    }
+    fehlversucheVergessen(bremse);
+    const token = await sitzungErstellen(b.id, e.geraet ?? req.headers['user-agent'] ?? null);
+    cookieSetzen(antwort, token);
+    // Die App braucht das Token selbst (Bearer); der Browser nutzt das Cookie
+    return { benutzer: benutzerAntwort(b), token: e.geraet ? token : undefined };
+  });
+
+  app.post('/abmelden', async (req, antwort) => {
+    const token = tokenAus(req);
+    if (token) await sitzungBeenden(token);
+    cookieLoeschen(antwort);
+    return { ok: true };
+  });
+
+  app.get('/ich', async (req) => {
+    const b = angemeldet(req);
+    return { benutzer: benutzerAntwort(b) };
+  });
+
+  app.post('/ich/passwort', async (req, antwort) => {
+    const b = angemeldet(req);
+    const e = pruefen(z.object({ alt: z.string(), neu: z.string() }), req.body);
+    if (!(await passwortPruefen(b.passwort_hash, e.alt))) throw new HttpFehler(400, 'Das bisherige Passwort stimmt nicht.', 'passwort_falsch');
+    passwortGenug(e.neu);
+    await db.updateTable('benutzer').set({ passwort_hash: await passwortHashen(e.neu) }).where('id', '=', b.id).execute();
+    // Alle Geräte abmelden; dieses bekommt gleich eine neue Sitzung
+    await alleSitzungenBeenden(b.id);
+    cookieSetzen(antwort, await sitzungErstellen(b.id, req.headers['user-agent'] ?? null));
+    return { ok: true };
+  });
+
+  app.get('/adressen', async (req) => {
+    angemeldet(req);
+    return einstellungLesen<Adressen>('adressen', { heimnetz: null, tailscale: null });
+  });
+
+  app.put('/adressen', async (req) => {
+    nurAdmin(req);
+    const e = pruefen(z.object({ heimnetz: adresse, tailscale: adresse }), req.body);
+    await einstellungSchreiben('adressen', e);
+    return e;
+  });
+
+  app.get('/status', async (req) => {
+    const b = angemeldet(req);
+    const zahlen = await db.selectFrom('medium').select([
+      db.fn.countAll<number>().as('medien'),
+      db.fn.sum<number>('groesse').as('bytes'),
+    ]).where('vermisst_seit', 'is', null).executeTakeFirstOrThrow();
+    const update = b.ist_admin ? await updatePruefen() : null;
+    return {
+      version: config.version,
+      update: update && istNeuer(update.version, config.version) ? update : null,
+      medien: Number(zahlen.medien),
+      bytes: Number(zahlen.bytes ?? 0),
+      arbeit: await stand(),
+    };
+  });
+}

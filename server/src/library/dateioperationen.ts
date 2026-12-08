@@ -1,0 +1,308 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { Transform, type Readable } from 'node:stream';
+import { sql } from 'kysely';
+import { config } from '../config.js';
+import { db, type Benutzer, type Bibliothek } from '../db/db.js';
+import { einreihen } from '../jobs/warteschlange.js';
+import { konflikt, nichtGefunden, ungueltig, verboten } from '../lib/fehler.js';
+import { absolut, INTERN, nameGueltig, relEltern, relLiegtIn, relName, relVerbinden } from '../lib/pfad.js';
+import { artVon } from '../media/arten.js';
+import { videoLoeschen } from '../media/video.js';
+import { vorschauLoeschen } from '../media/vorschau.js';
+import { BEARBEITEN, HOCHLADEN, ordnerMitRecht, stufeFuer, type OrdnerMitBib } from './rechte.js';
+import { dateiAbgleichen, ordnerSicherstellen } from './scanner.js';
+
+/**
+ * Alles, was Pictscher an Ordnern und Dateien verändert. Immer zuerst auf der Festplatte,
+ * dann in der Datenbank. Schlägt die Datenbank fehl, wird die Festplatte zurückgedreht.
+ */
+
+const imTeilbaum = (rel: string) => sql<boolean>`(rel_pfad = ${rel} or starts_with(rel_pfad, ${rel + '/'}))`;
+
+async function existiert(p: string): Promise<boolean> {
+  return fs.access(p).then(() => true, () => false);
+}
+
+/** "IMG_1.jpg" → "IMG_1 (2).jpg", falls schon vorhanden. */
+async function freierName(ordnerAbs: string, name: string): Promise<string> {
+  if (!(await existiert(path.join(ordnerAbs, name)))) return name;
+  const punkt = name.lastIndexOf('.');
+  const basis = punkt > 0 ? name.slice(0, punkt) : name;
+  const endung = punkt > 0 ? name.slice(punkt) : '';
+  for (let i = 2; i < 10_000; i++) {
+    const kandidat = `${basis} (${i})${endung}`;
+    if (!(await existiert(path.join(ordnerAbs, kandidat)))) return kandidat;
+  }
+  throw konflikt('Kein freier Name gefunden.');
+}
+
+/** Verschieben, auch über Laufwerksgrenzen (dann kopieren + löschen, Zeitstempel bleiben). */
+async function bewegen(von: string, nach: string): Promise<void> {
+  try {
+    await fs.rename(von, nach);
+  } catch (fehler) {
+    if ((fehler as NodeJS.ErrnoException).code !== 'EXDEV') throw fehler;
+    await fs.cp(von, nach, { recursive: true, preserveTimestamps: true, errorOnExist: true, force: false });
+    await fs.rm(von, { recursive: true, force: true });
+  }
+}
+
+/** Begleitdateien (Lightroom/digiKam): foto.jpg.xmp und foto.xmp */
+function begleitdateien(name: string): string[] {
+  const punkt = name.lastIndexOf('.');
+  return [`${name}.xmp`, ...(punkt > 0 ? [`${name.slice(0, punkt)}.xmp`] : [])];
+}
+
+// ───────────────────────────── Ordner ─────────────────────────────
+
+export async function ordnerAnlegen(b: Benutzer, elternId: string, rohName: string): Promise<{ id: string; name: string }> {
+  const eltern = await ordnerMitRecht(b, elternId, HOCHLADEN);
+  const name = nameGueltig(rohName);
+  const rel = relVerbinden(eltern.rel_pfad, name);
+  const ziel = absolut(eltern.bib.pfad, rel);
+  if (await existiert(ziel)) throw konflikt(`„${name}“ gibt es hier schon.`);
+  await fs.mkdir(ziel);
+  const id = await ordnerSicherstellen(eltern.bib, rel);
+  return { id, name };
+}
+
+/** Verschiebt/benennt einen Ordner-Teilbaum in der Datenbank um (Festplatte ist schon erledigt). */
+async function teilbaumUmhaengen(quelle: OrdnerMitBib, zielBib: Bibliothek, zielRel: string, neueElternId: string): Promise<void> {
+  await db.transaction().execute(async (tx) => {
+    // Alte, vermisste Einträge am Zielort stören die Eindeutigkeit
+    await tx.deleteFrom('ordner').where('bibliothek_id', '=', zielBib.id).where(imTeilbaum(zielRel)).where('vermisst_seit', 'is not', null).execute();
+    const ids = tx.selectFrom('ordner').select('id').where('bibliothek_id', '=', quelle.bibliothek_id).where(imTeilbaum(quelle.rel_pfad));
+    await tx.updateTable('medium').set({ bibliothek_id: zielBib.id }).where('ordner_id', 'in', ids).execute();
+    await sql`update ordner set bibliothek_id = ${zielBib.id},
+        rel_pfad = ${zielRel} || substr(rel_pfad, ${quelle.rel_pfad.length + 1})
+      where bibliothek_id = ${quelle.bibliothek_id} and (rel_pfad = ${quelle.rel_pfad} or starts_with(rel_pfad, ${quelle.rel_pfad + '/'}))`.execute(tx);
+    await tx.updateTable('ordner').set({ name: relName(zielRel), eltern_id: neueElternId }).where('id', '=', quelle.id).execute();
+  });
+}
+
+export async function ordnerUmbenennen(b: Benutzer, id: string, rohName: string): Promise<void> {
+  const o = await ordnerMitRecht(b, id, BEARBEITEN);
+  if (o.rel_pfad === '') throw ungueltig('Den obersten Ordner eines Bereichs kann man nicht umbenennen.');
+  const name = nameGueltig(rohName);
+  if (name === o.name) return;
+  const neuRel = relVerbinden(relEltern(o.rel_pfad), name);
+  const von = absolut(o.bib.pfad, o.rel_pfad);
+  const nach = absolut(o.bib.pfad, neuRel);
+  // Nur Gross-/Kleinschreibung geändert? Auf Windows/SMB ist das derselbe Pfad.
+  if (name.toLowerCase() !== o.name.toLowerCase() && (await existiert(nach))) throw konflikt(`„${name}“ gibt es hier schon.`);
+  await fs.rename(von, nach);
+  try {
+    await teilbaumUmhaengen(o, o.bib, neuRel, o.eltern_id!);
+  } catch (fehler) {
+    await fs.rename(nach, von).catch(() => {});
+    throw fehler;
+  }
+}
+
+export async function ordnerVerschieben(b: Benutzer, id: string, zielId: string): Promise<void> {
+  const o = await ordnerMitRecht(b, id, BEARBEITEN);
+  if (o.rel_pfad === '') throw ungueltig('Den obersten Ordner eines Bereichs kann man nicht verschieben.');
+  const ziel = await ordnerMitRecht(b, zielId, HOCHLADEN);
+  if (ziel.id === o.eltern_id) return;
+  if (ziel.bibliothek_id === o.bibliothek_id && relLiegtIn(ziel.rel_pfad, o.rel_pfad)) {
+    throw ungueltig('Ein Ordner kann nicht in sich selbst verschoben werden.');
+  }
+  const neuRel = relVerbinden(ziel.rel_pfad, o.name);
+  const von = absolut(o.bib.pfad, o.rel_pfad);
+  const nach = absolut(ziel.bib.pfad, neuRel);
+  if (await existiert(nach)) throw konflikt(`Im Ziel gibt es schon einen Ordner „${o.name}“.`);
+  await bewegen(von, nach);
+  try {
+    await teilbaumUmhaengen(o, ziel.bib, neuRel, ziel.id);
+  } catch (fehler) {
+    await bewegen(nach, von).catch(() => {});
+    throw fehler;
+  }
+}
+
+// ───────────────────────────── Medien ─────────────────────────────
+
+async function medienMitRecht(b: Benutzer, ids: string[], noetig: number) {
+  if (!ids.length) return [];
+  const medien = await db.selectFrom('medium as m')
+    .innerJoin('ordner as o', 'o.id', 'm.ordner_id')
+    .innerJoin('bibliothek as bib', 'bib.id', 'm.bibliothek_id')
+    .select(['m.id', 'm.dateiname', 'm.ordner_id', 'm.bibliothek_id', 'o.rel_pfad', 'bib.pfad as bib_pfad'])
+    .where('m.id', 'in', ids).where('m.vermisst_seit', 'is', null).execute();
+  if (medien.length !== new Set(ids).size) throw nichtGefunden('Einige Fotos gibt es nicht mehr.');
+  const bibs = new Map((await db.selectFrom('bibliothek').selectAll().execute()).map((x) => [x.id, x]));
+  const geprueft = new Map<string, number>();
+  for (const m of medien) {
+    const schluessel = m.ordner_id;
+    if (!geprueft.has(schluessel)) geprueft.set(schluessel, await stufeFuer(b, m, bibs.get(m.bibliothek_id)!));
+    if (geprueft.get(schluessel)! < noetig) throw verboten();
+  }
+  return medien;
+}
+
+export async function medienVerschieben(b: Benutzer, ids: string[], zielId: string): Promise<number> {
+  const ziel = await ordnerMitRecht(b, zielId, HOCHLADEN);
+  const medien = await medienMitRecht(b, ids, BEARBEITEN);
+  const zielAbs = absolut(ziel.bib.pfad, ziel.rel_pfad);
+  let anzahl = 0;
+  for (const m of medien) {
+    if (m.ordner_id === ziel.id) continue;
+    const quellOrdner = absolut(m.bib_pfad, m.rel_pfad);
+    const neuerName = await freierName(zielAbs, m.dateiname);
+    await bewegen(path.join(quellOrdner, m.dateiname), path.join(zielAbs, neuerName));
+    try {
+      await db.updateTable('medium').set({ ordner_id: ziel.id, bibliothek_id: ziel.bibliothek_id, dateiname: neuerName, aktualisiert_am: new Date() })
+        .where('id', '=', m.id).execute();
+    } catch (fehler) {
+      await bewegen(path.join(zielAbs, neuerName), path.join(quellOrdner, m.dateiname)).catch(() => {});
+      throw fehler;
+    }
+    for (const begleit of begleitdateien(m.dateiname)) {
+      const von = path.join(quellOrdner, begleit);
+      if (await existiert(von)) await bewegen(von, path.join(zielAbs, begleit.replace(m.dateiname, neuerName))).catch(() => {});
+    }
+    anzahl++;
+  }
+  return anzahl;
+}
+
+// ───────────────────────────── Papierkorb ─────────────────────────────
+
+function papierkorbOrdner(bib: Bibliothek, eintragId: string): string {
+  return path.join(bib.pfad, INTERN, 'papierkorb', eintragId);
+}
+
+async function inPapierkorb(b: Benutzer, bib: Bibliothek, rel: string, istOrdner: boolean, anzahl: number): Promise<void> {
+  const eintrag = await db.insertInto('papierkorb').values({
+    bibliothek_id: bib.id, urspruenglicher_pfad: rel, ist_ordner: istOrdner, anzahl_medien: anzahl,
+    geloescht_von: b.id, endgueltig_am: new Date(Date.now() + config.papierkorbTage * 86_400_000),
+  }).returning('id').executeTakeFirstOrThrow();
+  const korb = papierkorbOrdner(bib, eintrag.id);
+  await fs.mkdir(korb, { recursive: true });
+  try {
+    await bewegen(absolut(bib.pfad, rel), path.join(korb, relName(rel)));
+  } catch (fehler) {
+    await db.deleteFrom('papierkorb').where('id', '=', eintrag.id).execute();
+    await fs.rm(korb, { recursive: true, force: true });
+    throw fehler;
+  }
+}
+
+async function medienAusIndex(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  await db.deleteFrom('medium').where('id', 'in', ids).execute();
+  for (const id of ids) await Promise.all([vorschauLoeschen(id), videoLoeschen(id)]);
+}
+
+export async function ordnerLoeschen(b: Benutzer, id: string): Promise<void> {
+  const o = await ordnerMitRecht(b, id, BEARBEITEN);
+  if (o.rel_pfad === '') throw ungueltig('Den obersten Ordner eines Bereichs kann man nicht löschen.');
+  const ordnerIds = db.selectFrom('ordner').select('id').where('bibliothek_id', '=', o.bibliothek_id).where(imTeilbaum(o.rel_pfad));
+  const medien = await db.selectFrom('medium').select('id').where('ordner_id', 'in', ordnerIds).execute();
+  await inPapierkorb(b, o.bib, o.rel_pfad, true, medien.length);
+  await medienAusIndex(medien.map((m) => m.id));
+  await db.deleteFrom('ordner').where('bibliothek_id', '=', o.bibliothek_id).where(imTeilbaum(o.rel_pfad)).execute();
+}
+
+export async function medienLoeschen(b: Benutzer, ids: string[]): Promise<number> {
+  const medien = await medienMitRecht(b, ids, BEARBEITEN);
+  const bibs = new Map((await db.selectFrom('bibliothek').selectAll().execute()).map((x) => [x.id, x]));
+  for (const m of medien) {
+    const bib = bibs.get(m.bibliothek_id)!;
+    await inPapierkorb(b, bib, relVerbinden(m.rel_pfad, m.dateiname), false, 1);
+    // Begleitdateien gehen mit in denselben Papierkorb-Eintrag? Einfacher: sie bleiben liegen, schaden nicht.
+    await medienAusIndex([m.id]);
+  }
+  return medien.length;
+}
+
+export async function papierkorbListe(b: Benutzer) {
+  const q = db.selectFrom('papierkorb as p').innerJoin('bibliothek as bib', 'bib.id', 'p.bibliothek_id')
+    .leftJoin('benutzer as u', 'u.id', 'p.geloescht_von')
+    .select(['p.id', 'p.urspruenglicher_pfad', 'p.ist_ordner', 'p.anzahl_medien', 'p.geloescht_am', 'p.endgueltig_am', 'bib.name as bereich', 'u.anzeigename as von'])
+    .orderBy('p.geloescht_am', 'desc');
+  return b.ist_admin ? q.execute() : q.where('p.geloescht_von', '=', b.id).execute();
+}
+
+async function papierkorbEintrag(b: Benutzer, id: string) {
+  const e = await db.selectFrom('papierkorb').selectAll().where('id', '=', id).executeTakeFirst();
+  if (!e || (!b.ist_admin && e.geloescht_von !== b.id)) throw nichtGefunden('Nicht im Papierkorb.');
+  const bib = await db.selectFrom('bibliothek').selectAll().where('id', '=', e.bibliothek_id).executeTakeFirstOrThrow();
+  return { e, bib };
+}
+
+export async function wiederherstellen(b: Benutzer, id: string): Promise<void> {
+  const { e, bib } = await papierkorbEintrag(b, id);
+  const elternRel = relEltern(e.urspruenglicher_pfad);
+  const elternAbs = absolut(bib.pfad, elternRel);
+  await fs.mkdir(elternAbs, { recursive: true });
+  const name = await freierName(elternAbs, relName(e.urspruenglicher_pfad));
+  const korb = papierkorbOrdner(bib, e.id);
+  await bewegen(path.join(korb, relName(e.urspruenglicher_pfad)), path.join(elternAbs, name));
+  await fs.rm(korb, { recursive: true, force: true });
+  await db.deleteFrom('papierkorb').where('id', '=', e.id).execute();
+  await einreihen('abgleich', { bibliothek: bib.id, rel: elternRel, rekursiv: false });
+}
+
+export async function endgueltigLoeschen(b: Benutzer | null, id: string): Promise<void> {
+  const e = await db.selectFrom('papierkorb').selectAll().where('id', '=', id).executeTakeFirst();
+  if (!e) return;
+  if (b && !b.ist_admin && e.geloescht_von !== b.id) throw nichtGefunden('Nicht im Papierkorb.');
+  const bib = await db.selectFrom('bibliothek').selectAll().where('id', '=', e.bibliothek_id).executeTakeFirstOrThrow();
+  await fs.rm(papierkorbOrdner(bib, e.id), { recursive: true, force: true });
+  await db.deleteFrom('papierkorb').where('id', '=', e.id).execute();
+}
+
+export async function papierkorbAufraeumen(): Promise<number> {
+  const alt = await db.selectFrom('papierkorb').select('id').where('endgueltig_am', '<', new Date()).execute();
+  for (const { id } of alt) await endgueltigLoeschen(null, id);
+  return alt.length;
+}
+
+// ───────────────────────────── Hochladen ─────────────────────────────
+
+export type HochladeErgebnis = { status: 'neu'; id: string; name: string } | { status: 'duplikat' } | { status: 'uebersprungen'; grund: string };
+
+/**
+ * Nimmt eine hochgeladene Datei an. relUnterpfad erlaubt ganze Ordner-Strukturen ("Ferien/Tag 1").
+ * Gleicher Inhalt schon irgendwo in der Bibliothek? Dann wird nichts gespeichert (Duplikat).
+ */
+export async function dateiAufnehmen(b: Benutzer, zielId: string, relUnterpfad: string, rohName: string, daten: Readable): Promise<HochladeErgebnis> {
+  const ziel = await ordnerMitRecht(b, zielId, HOCHLADEN);
+  const name = nameGueltig(path.basename(rohName.replace(/\\/g, '/')));
+  if (!artVon(name)) {
+    daten.resume();
+    return { status: 'uebersprungen', grund: 'Kein Foto oder Video.' };
+  }
+  const unterteile = relUnterpfad.split(/[\\/]/).filter(Boolean).map(nameGueltig);
+  const zielRel = relVerbinden(ziel.rel_pfad, ...unterteile);
+
+  const tempOrdner = path.join(ziel.bib.pfad, INTERN, 'temp');
+  await fs.mkdir(tempOrdner, { recursive: true });
+  const temp = path.join(tempOrdner, `${crypto.randomUUID()}.teil`);
+  const hash = crypto.createHash('sha1');
+  try {
+    await pipeline(daten, new Transform({ transform(teil, _enc, weiter) { hash.update(teil); weiter(null, teil); } }), createWriteStream(temp));
+    const abdruck = hash.digest();
+    const doppelt = await db.selectFrom('medium').select('id').where('fingerabdruck', '=', abdruck).where('vermisst_seit', 'is', null).executeTakeFirst();
+    if (doppelt) {
+      await fs.rm(temp, { force: true });
+      return { status: 'duplikat' };
+    }
+    const zielAbs = absolut(ziel.bib.pfad, zielRel);
+    await fs.mkdir(zielAbs, { recursive: true });
+    const freier = await freierName(zielAbs, name);
+    await fs.rename(temp, path.join(zielAbs, freier));
+    const ordnerId = await ordnerSicherstellen(ziel.bib, zielRel);
+    const stat = await fs.stat(path.join(zielAbs, freier));
+    const id = await dateiAbgleichen(ziel.bib, ordnerId, zielRel, freier, stat);
+    return { status: 'neu', id: id!, name: freier };
+  } catch (fehler) {
+    await fs.rm(temp, { force: true });
+    throw fehler;
+  }
+}
