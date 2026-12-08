@@ -30,7 +30,18 @@ export const config = {
   /** Wie lange eine verschwundene Datei auf ihr Wiederauftauchen (Verschieben) wartet. */
   vermisstMinuten: zahl(process.env.PZ_VERMISST_MINUTEN, 10),
   logStufe: process.env.PZ_LOG ?? 'info',
+  /**
+   * Rechte für neue Ordner und Dateien (wie umask). 002 = die Gruppe darf mitschreiben, damit man
+   * über die NAS-Freigabe (SMB) auch in Ordner kopieren kann, die Pictscher angelegt hat.
+   * Auf Unraid sind alle Benutzer in der Gruppe "users" (100), Pictscher läuft als 99:100.
+   */
+  umask: umaskAus(process.env.PZ_UMASK, 0o002),
 };
+
+function umaskAus(wert: string | undefined, standard: number): number {
+  if (!wert || !/^[0-7]{1,4}$/.test(wert)) return standard;
+  return parseInt(wert, 8);
+}
 
 export const pfade = {
   vorschau: path.join(config.datenPfad, 'vorschau'),

@@ -12,6 +12,9 @@ import { vermissteAufraeumen } from './library/scanner.js';
 import { alleBeenden, alleBeobachten } from './library/waechter.js';
 import { metadatenBeenden } from './media/metadaten.js';
 
+// Neue Ordner und Dateien so anlegen, dass man sie über die NAS-Freigabe weiter bearbeiten kann
+process.umask(config.umask);
+
 const app = await appBauen();
 const log = (text: string, fehler?: unknown) => (fehler ? app.log.error({ err: fehler }, text) : app.log.info(text));
 
