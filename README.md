@@ -35,6 +35,7 @@ Das Skript fragt nach dem Fotoordner, legt [`docker-compose.yml`](docker/docker-
 |---|---|
 | [`server/`](server/) | Server (TypeScript, Fastify, PostgreSQL) |
 | [`web/`](web/) | Weboberfläche (SvelteKit) |
+| [`app/`](app/) | Android-App (Flutter) |
 | [`docker/`](docker/) | Compose-Datei, Installationsskript, Unraid-Vorlage |
 | [`docs/KONZEPT.md`](docs/KONZEPT.md) | Das vollständige Konzept |
 | [`brand/`](brand/) | Brandbook (`brand/index.html`), Logo, App-Icon, Design-Tokens |
@@ -59,8 +60,8 @@ python -m http.server 8765
 ## Fahrplan
 
 0. **Marke:** Brandbook, Logo, App-Icon ✓
-1. **Server und Web:** echte Ordner, Upload, Benutzer und Rechte, Installation, Unraid-Vorlage ← *jetzt*
-2. **Android-App:** Ansehen, Backup, Ordner verwalten
+1. **Server und Web:** echte Ordner, Upload, Benutzer und Rechte, Installation, Unraid-Vorlage ✓
+2. **Android-App:** Ansehen, Backup, Ordner verwalten ← *jetzt*
 3. **KI:** Gesichter, Haustiere, Suche, Text, Karte, Duplikate
 4. **Rest:** PhotoPrism-Import, Alben, Papierkorb, Erinnerungen, Bearbeiten, OIDC
 

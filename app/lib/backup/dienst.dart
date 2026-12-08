@@ -1,0 +1,225 @@
+// Handy-Backup: sichert neue Fotos und Videos aus den gewählten Alben auf den Server.
+// Läuft im Vordergrund («Jetzt sichern») und alle 15 Minuten im Hintergrund (WorkManager).
+// Reines Backup: Was auf dem Handy gelöscht wird, bleibt auf dem NAS.
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:battery_plus/battery_plus.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/widgets.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:workmanager/workmanager.dart';
+
+import '../api.dart';
+import '../speicher.dart';
+
+const backupAufgabe = 'pictscher-backup';
+
+/// Einstieg für den Hintergrund-Dienst (eigenes Isolat, ohne Oberfläche).
+@pragma('vm:entry-point')
+void hintergrundStart() {
+  Workmanager().executeTask((aufgabe, _) async {
+    WidgetsFlutterBinding.ensureInitialized();
+    DartPluginRegistrant.ensureInitialized();
+    try {
+      final speicher = await Speicher.laden();
+      await BackupDienst(Api(speicher)).laufen();
+    } catch (_) {
+      // Nicht neu versuchen lassen: der nächste Lauf kommt ohnehin in 15 Minuten
+    }
+    return true;
+  });
+}
+
+Future<void> hintergrundEinrichten(bool aktiv) async {
+  await Workmanager().initialize(hintergrundStart);
+  if (aktiv) {
+    await Workmanager().registerPeriodicTask(
+      backupAufgabe,
+      backupAufgabe,
+      frequency: const Duration(minutes: 15),
+      constraints: Constraints(networkType: NetworkType.connected),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+    );
+  } else {
+    await Workmanager().cancelByUniqueName(backupAufgabe);
+  }
+}
+
+class Fortschritt {
+  Fortschritt(this.erledigt, this.gesamt, this.datei);
+  final int erledigt, gesamt;
+  final String datei;
+}
+
+class BackupDienst {
+  BackupDienst(this.api);
+  final Api api;
+  Speicher get speicher => api.speicher;
+
+  /// Netz und Akku prüfen: Was darf gerade gesichert werden?
+  static Future<({bool fotos, bool videos, String grund})> erlaubt(BackupEinstellungen e) async {
+    final netz = await Connectivity().checkConnectivity();
+    final wlan = netz.contains(ConnectivityResult.wifi) || netz.contains(ConnectivityResult.ethernet);
+    final mobil = netz.contains(ConnectivityResult.mobile);
+    if (!wlan && !mobil && !netz.contains(ConnectivityResult.vpn)) {
+      return (fotos: false, videos: false, grund: 'Kein Netz.');
+    }
+    var laedt = false;
+    try {
+      final zustand = await Battery().batteryState;
+      laedt = zustand == BatteryState.charging || zustand == BatteryState.full;
+    } catch (_) {}
+    bool darf(Regel r) {
+      final w = wlan ? r.wlan : r.mobil;
+      return w == Wann.immer || (w == Wann.laden && laedt);
+    }
+
+    final f = darf(e.fotos), v = darf(e.videos);
+    final art = wlan ? 'im WLAN' : 'über mobile Daten';
+    final grund = !f && !v ? 'Pausiert: Deine Regeln erlauben $art${laedt ? '' : ' ohne Ladekabel'} gerade kein Backup.' : '';
+    return (fotos: f, videos: v, grund: grund);
+  }
+
+  /// Sperre, damit Vorder- und Hintergrund nicht gleichzeitig hochladen.
+  static Future<bool> _sperren() async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    final bis = p.getInt('backupSperre') ?? 0;
+    final jetzt = DateTime.now().millisecondsSinceEpoch;
+    if (bis > jetzt) return false;
+    await p.setInt('backupSperre', jetzt + 2 * 60 * 1000);
+    return true;
+  }
+
+  static Future<void> _verlaengern() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt('backupSperre', DateTime.now().millisecondsSinceEpoch + 2 * 60 * 1000);
+  }
+
+  static Future<void> _entsperren() async => (await SharedPreferences.getInstance()).remove('backupSperre');
+
+  /// Sammelt alle Fotos und Videos aus den gewählten Alben, die noch nicht gesichert sind.
+  Future<List<({AssetEntity asset, AlbumWahl wahl})>> offene(BackupEinstellungen e,
+      {bool fotos = true, bool videos = true}) async {
+    final gesichert = await Speicher.gesichertLesen();
+    final alben = await PhotoManager.getAssetPathList(type: RequestType.common, hasAll: false);
+    final gesehen = <String>{};
+    final liste = <({AssetEntity asset, AlbumWahl wahl})>[];
+    for (final album in alben) {
+      final wahl = e.alben[album.id];
+      if (wahl == null || !wahl.aktiv) continue;
+      final anzahl = await album.assetCountAsync;
+      for (var start = 0; start < anzahl; start += 500) {
+        final teil = await album.getAssetListRange(start: start, end: (start + 500).clamp(0, anzahl));
+        for (final a in teil) {
+          if (gesichert.contains(a.id) || !gesehen.add(a.id)) continue;
+          if (a.type == AssetType.image && !fotos) continue;
+          if (a.type == AssetType.video && !videos) continue;
+          if (a.type != AssetType.image && a.type != AssetType.video) continue;
+          liste.add((asset: a, wahl: wahl));
+        }
+      }
+    }
+    // Neueste zuerst: das Foto von eben ist am wichtigsten
+    liste.sort((x, y) => y.asset.createDateTime.compareTo(x.asset.createDateTime));
+    return liste;
+  }
+
+  static String _zwei(int n) => n.toString().padLeft(2, '0');
+
+  /// Ein Durchlauf. [manuell]: auch wenn das automatische Backup aus ist.
+  Future<String> laufen({bool manuell = false, void Function(Fortschritt)? fortschritt}) async {
+    await speicher.neuLaden();
+    final e = speicher.backup;
+    if (!manuell && !e.aktiv) return 'Backup ist aus.';
+    if (api.token == null) return 'Nicht angemeldet.';
+    if (!e.alben.values.any((a) => a.aktiv)) return await _ende('Kein Album gewählt.');
+    final recht = await PhotoManager.getPermissionState(
+        requestOption: const PermissionRequestOption(
+            androidPermission: AndroidPermission(type: RequestType.common, mediaLocation: true)));
+    if (!recht.hasAccess) return await _ende('Pictscher darf nicht auf deine Fotos zugreifen.');
+
+    final darf = await erlaubt(e);
+    if (!darf.fotos && !darf.videos) return await _ende(darf.grund);
+
+    if (!await _sperren()) return 'Läuft schon.';
+    try {
+      if (await api.verbindungFinden() == null) return await _ende('Server nicht erreichbar.');
+      final bereiche = await api.bereiche();
+      final eigen = bereiche.where((b) => b.art == 'eigen').firstOrNull;
+      if (eigen == null) return await _ende('Kein eigener Bereich auf dem Server gefunden.');
+
+      final liste = await offene(e, fotos: darf.fotos, videos: darf.videos);
+      var neu = 0, doppelt = 0, fehler = 0;
+      String? letzterFehler;
+      final start = DateTime.now();
+      for (var i = 0; i < liste.length; i++) {
+        final (:asset, :wahl) = liste[i];
+        // Hintergrund: höchstens ~8 Minuten pro Lauf (Android beendet nach 10)
+        if (!manuell && DateTime.now().difference(start) > const Duration(minutes: 8)) break;
+        if (i % 10 == 9) {
+          await _verlaengern();
+          final jetzt = await erlaubt(e);
+          if ((asset.type == AssetType.image && !jetzt.fotos) || (asset.type == AssetType.video && !jetzt.videos)) {
+            return await _ende(jetzt.grund.isEmpty ? 'Pausiert.' : jetzt.grund, offen: liste.length - i);
+          }
+        }
+        final datei = await asset.originFile;
+        final name = await asset.titleAsync;
+        fortschritt?.call(Fortschritt(i, liste.length, name));
+        if (datei == null) {
+          fehler++;
+          letzterFehler = '$name: Datei nicht lesbar (liegt sie nur in der Cloud?)';
+          continue;
+        }
+        final d = asset.createDateTime;
+        final monat = '${d.year}/${_zwei(d.month)}';
+        final relpfad = wahl.zielId == null ? (wahl.nachMonat ? 'Handy/$monat' : 'Handy') : (wahl.nachMonat ? monat : '');
+        try {
+          final r = await api.hochladen(wahl.zielId ?? eigen.ordnerId, datei, name, relpfad: relpfad);
+          if (r.status == 'neu') neu++;
+          if (r.status == 'doppelt') doppelt++;
+          if (r.status == 'uebersprungen') {
+            fehler++;
+            letzterFehler = '$name: ${r.grund ?? 'übersprungen'}';
+          } else {
+            await Speicher.gesichertMerken(asset.id);
+          }
+        } on ApiFehler catch (f) {
+          if (f.code == 'offline' || f.abgemeldet) {
+            return await _ende(f.abgemeldet ? 'Abgemeldet: bitte neu anmelden.' : 'Verbindung verloren.',
+                offen: liste.length - i);
+          }
+          fehler++;
+          letzterFehler = '$name: ${f.meldung}';
+        } catch (f) {
+          fehler++;
+          letzterFehler = '$name: $f';
+        }
+      }
+      fortschritt?.call(Fortschritt(liste.length, liste.length, ''));
+      final gesamt = (await Speicher.gesichertLesen()).length;
+      final rest = liste.length - neu - doppelt;
+      final teile = <String>[
+        if (neu > 0) '$neu neu gesichert',
+        if (doppelt > 0) '$doppelt waren schon da',
+        if (fehler > 0) '$fehler nicht gesichert',
+      ];
+      final meldung = teile.isEmpty ? 'Alles gesichert.' : '${teile.join(', ')}.';
+      await speicher.backupStandSetzen(
+          fehler > 0 && letzterFehler != null ? '$meldung Zuletzt: $letzterFehler' : meldung,
+          gesichert: gesamt,
+          offen: rest);
+      return meldung;
+    } finally {
+      await _entsperren();
+    }
+  }
+
+  Future<String> _ende(String meldung, {int? offen}) async {
+    await speicher.backupStandSetzen(meldung, offen: offen);
+    return meldung;
+  }
+}

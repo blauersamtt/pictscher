@@ -1,0 +1,183 @@
+// Kleine Bausteine, die mehrere Seiten brauchen.
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'api.dart';
+import 'main.dart';
+import 'modelle.dart';
+
+Api apiVon(BuildContext context) => ApiBereich.von(context).api;
+
+/// Vorschaubild vom Server, mit Anmeldung und Zwischenspeicher auf dem Handy.
+class ServerBild extends StatelessWidget {
+  const ServerBild({super.key, required this.id, this.gross = false, this.fit = BoxFit.cover});
+  final String id;
+  final bool gross;
+  final BoxFit fit;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = apiVon(context);
+    final farbe = Theme.of(context).colorScheme.surfaceContainerHigh;
+    return CachedNetworkImage(
+      imageUrl: api.vorschauUrl(id, gross: gross),
+      // Gleiche Datei, egal ob über Heimnetz oder Tailscale geladen
+      cacheKey: '$id-${gross ? 'g' : 'k'}',
+      httpHeaders: api.kopf,
+      fit: fit,
+      fadeInDuration: const Duration(milliseconds: 120),
+      placeholder: (_, _) => ColoredBox(color: farbe),
+      errorWidget: (_, _, _) => ColoredBox(
+        color: farbe,
+        child: Icon(Icons.broken_image_outlined, color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
+    );
+  }
+}
+
+/// Eine Kachel im Fotoraster.
+class FotoKachel extends StatelessWidget {
+  const FotoKachel({super.key, required this.medium, required this.onTap, this.onLongPress, this.gewaehlt});
+  final Medium medium;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final bool? gewaehlt;
+
+  @override
+  Widget build(BuildContext context) {
+    final akzent = Theme.of(context).colorScheme.primary;
+    return GestureDetector(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Stack(fit: StackFit.expand, children: [
+        ClipRRect(borderRadius: BorderRadius.circular(4), child: ServerBild(id: medium.id)),
+        if (medium.istVideo)
+          Positioned(
+            right: 4,
+            bottom: 4,
+            child: _Plakette(
+              icon: Icons.play_arrow_rounded,
+              text: medium.dauerMs == null ? null : dauerText(medium.dauerMs!),
+            ),
+          ),
+        if (medium.favorit)
+          const Positioned(left: 4, bottom: 4, child: Icon(Icons.favorite, size: 16, color: Colors.white)),
+        if (gewaehlt != null)
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(4),
+              border: gewaehlt! ? Border.all(color: akzent, width: 3) : null,
+              color: gewaehlt! ? akzent.withValues(alpha: 0.18) : Colors.transparent,
+            ),
+            alignment: Alignment.topRight,
+            padding: const EdgeInsets.all(4),
+            child: Icon(gewaehlt! ? Icons.check_circle : Icons.radio_button_unchecked,
+                size: 20, color: gewaehlt! ? akzent : Colors.white),
+          ),
+      ]),
+    );
+  }
+}
+
+class _Plakette extends StatelessWidget {
+  const _Plakette({required this.icon, this.text});
+  final IconData icon;
+  final String? text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(4)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 14, color: Colors.white),
+        if (text != null) Text(text!, style: const TextStyle(color: Colors.white, fontSize: 11)),
+      ]),
+    );
+  }
+}
+
+String dauerText(int ms) {
+  final s = ms ~/ 1000;
+  final m = s ~/ 60;
+  return '$m:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+const _monate = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+String monatName(int m) => _monate[m - 1];
+String datumText(DateTime d) => '${d.day}. ${monatName(d.month)} ${d.year}';
+
+/// Fehlermeldung mit «Nochmal»-Knopf, mitten auf der Seite.
+class FehlerHinweis extends StatelessWidget {
+  const FehlerHinweis({super.key, required this.meldung, required this.nochmal});
+  final String meldung;
+  final VoidCallback nochmal;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.cloud_off_outlined, size: 40, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          const SizedBox(height: 12),
+          Text(meldung, textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          OutlinedButton(onPressed: nochmal, child: const Text('Nochmal versuchen')),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Fragt einen Namen ab (neuer Ordner, umbenennen).
+Future<String?> nameAbfragen(BuildContext context, {required String titel, String start = '', String knopf = 'OK'}) {
+  final feld = TextEditingController(text: start);
+  return showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(titel),
+      content: TextField(
+        controller: feld,
+        autofocus: true,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: const InputDecoration(hintText: 'Name'),
+        onSubmitted: (v) => Navigator.pop(c, v.trim()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Abbrechen')),
+        FilledButton(onPressed: () => Navigator.pop(c, feld.text.trim()), child: Text(knopf)),
+      ],
+    ),
+  );
+}
+
+Future<bool> bestaetigen(BuildContext context, {required String titel, required String text, String knopf = 'OK'}) async {
+  final ja = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(titel),
+      content: Text(text),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Abbrechen')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(knopf)),
+      ],
+    ),
+  );
+  return ja ?? false;
+}
+
+void melden(BuildContext context, String text) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+/// Führt eine Server-Aktion aus und zeigt Fehler als Hinweis. Gibt true zurück, wenn es geklappt hat.
+Future<bool> versuchen(BuildContext context, Future<void> Function() aktion) async {
+  try {
+    await aktion();
+    return true;
+  } on ApiFehler catch (f) {
+    if (context.mounted) melden(context, f.meldung);
+    return false;
+  }
+}
