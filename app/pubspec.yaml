@@ -1,0 +1,35 @@
+name: pictscher
+description: "Pictscher für Android: Fotos auf dem eigenen NAS ansehen, verwalten und das Handy sichern."
+publish_to: 'none'
+
+# Version der App: name+build. Der Build zählt bei jeder veröffentlichten APK um eins hoch.
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  http: ^1.6.0
+  flutter_secure_storage: ^11.2.0
+  shared_preferences: ^2.5.6
+  photo_manager: ^3.12.0
+  workmanager: ^0.10.10
+  connectivity_plus: ^7.3.1
+  battery_plus: ^7.1.2
+  video_player: ^2.14.1
+  cached_network_image: ^4.1.1
+  path_provider: ^2.1.6
+  image_picker: ^1.2.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/zeichen.png
