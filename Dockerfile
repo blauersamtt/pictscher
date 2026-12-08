@@ -1,0 +1,60 @@
+# Pictscher: Server und Weboberfläche in einem Image (amd64 und arm64).
+# Die Datenbank (PostgreSQL mit pgvector) läuft als eigener Container, siehe docker/docker-compose.yml.
+
+# ── 1. Bauen ──
+FROM node:24-bookworm-slim AS bau
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY web/package.json web/
+RUN npm ci --no-audit --no-fund
+COPY brand brand
+COPY server server
+COPY web web
+RUN npm run build
+
+# ── 2. Nur was zur Laufzeit gebraucht wird ──
+FROM node:24-bookworm-slim AS pakete
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY web/package.json web/
+RUN npm ci --omit=dev --workspace server --include-workspace-root --no-audit --no-fund \
+ && npm cache clean --force
+
+# ── 3. Laufzeit ──
+FROM node:24-bookworm-slim
+# ffmpeg: Videos; perl: exiftool (Metadaten); tini: sauberes Beenden
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg perl tini ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+ENV NODE_ENV=production \
+    PZ_PORT=3210 \
+    PZ_BIBLIOTHEK=/bibliothek \
+    PZ_DATEN=/daten \
+    PZ_WEB=/app/web
+
+COPY --from=pakete /app/node_modules node_modules
+COPY --from=bau /app/server/dist server/dist
+COPY --from=bau /app/server/migrations server/migrations
+COPY --from=bau /app/server/package.json server/package.json
+COPY --from=bau /app/web/build web
+COPY LICENSE README.md ./
+
+RUN mkdir -p /bibliothek /daten /extern
+
+VOLUME ["/bibliothek", "/daten"]
+EXPOSE 3210
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PZ_PORT||3210)+'/api/einrichtung').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "server/dist/main.js"]
+
+LABEL org.opencontainers.image.title="Pictscher" \
+      org.opencontainers.image.description="Deine Fotos in echten Ordnern, auf deinem NAS." \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.source="https://github.com/blauersamtt/pictscher"

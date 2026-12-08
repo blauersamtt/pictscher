@@ -1,0 +1,230 @@
+/**
+ * Durchgängiger Test der Schnittstelle gegen eine echte Postgres-Datenbank und einen echten Ordner.
+ * Läuft nur, wenn PZ_TEST_DATENBANK_URL gesetzt ist (z. B. postgres://pictscher:pictscher@localhost:5433/pictscher_test).
+ * Die Test-Datenbank wird dabei jedes Mal neu angelegt.
+ */
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const URL_TEST = process.env.PZ_TEST_DATENBANK_URL;
+
+// Kleinstes gültiges JPEG (1×1 Pixel), mit einem Byte am Ende variiert, damit jede Datei einen anderen Fingerabdruck hat
+const JPEG = Buffer.from(
+  '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
+  'base64',
+);
+const bild = (n: number) => Buffer.concat([JPEG, Buffer.from([n])]);
+
+describe.skipIf(!URL_TEST)('Schnittstelle', () => {
+  type App = Awaited<ReturnType<typeof import('./app.js').appBauen>>;
+  let app: App;
+  let tmp: string;
+  let wurzel: string;
+  let beenden: () => Promise<void>;
+  let admin = '';
+  let mia = '';
+
+  async function anfrage<T = any>(methode: string, url: string, token: string, daten?: unknown): Promise<{ status: number; daten: T }> {
+    const r = await app.inject({
+      method: methode as 'GET',
+      url: '/api' + url,
+      headers: { authorization: `Bearer ${token}` },
+      ...(daten !== undefined ? { payload: daten as object } : {}),
+    });
+    return { status: r.statusCode, daten: r.body ? r.json() : (undefined as T) };
+  }
+  const holen = <T = any>(url: string, token = admin) => anfrage<T>('GET', url, token);
+  const senden = <T = any>(url: string, daten: unknown = {}, token = admin) => anfrage<T>('POST', url, token, daten);
+
+  async function hochladen(ordnerId: string, dateien: { name: string; relpfad?: string; inhalt: Buffer }[], token = admin) {
+    const form = new FormData();
+    for (const d of dateien) {
+      form.append('relpfad', d.relpfad ?? '');
+      form.append('datei', new Blob([new Uint8Array(d.inhalt)], { type: 'image/jpeg' }), d.name);
+    }
+    const req = new Request('http://x', { method: 'POST', body: form });
+    const r = await app.inject({
+      method: 'POST',
+      url: `/api/ordner/${ordnerId}/hochladen`,
+      headers: { authorization: `Bearer ${token}`, 'content-type': req.headers.get('content-type')! },
+      payload: Buffer.from(await req.arrayBuffer()),
+    });
+    return { status: r.statusCode, daten: r.json() };
+  }
+
+  async function anmelden(benutzername: string, passwort: string): Promise<string> {
+    const r = await app.inject({ method: 'POST', url: '/api/anmelden', payload: { benutzername, passwort, geraet: 'Test' } });
+    expect(r.statusCode).toBe(200);
+    return r.json().token;
+  }
+
+  const existiert = (rel: string) => fs.stat(path.join(wurzel, rel)).then(() => true, () => false);
+
+  beforeAll(async () => {
+    // Frische Test-Datenbank
+    const verwaltung = new URL(URL_TEST!);
+    const name = verwaltung.pathname.slice(1);
+    verwaltung.pathname = '/postgres';
+    const c = new pg.Client({ connectionString: verwaltung.toString() });
+    await c.connect();
+    await c.query(`drop database if exists "${name}" with (force)`);
+    await c.query(`create database "${name}"`);
+    await c.end();
+
+    tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pictscher-test-'));
+    wurzel = path.join(tmp, 'bibliothek');
+    process.env.PZ_DATENBANK_URL = URL_TEST;
+    process.env.PZ_BIBLIOTHEK = wurzel;
+    process.env.PZ_DATEN = path.join(tmp, 'daten');
+    process.env.PZ_UEBERWACHUNG = 'aus';
+    process.env.PZ_LOG = 'silent';
+
+    const { migrieren } = await import('./db/migrieren.js');
+    const { appBauen } = await import('./app.js');
+    const { pool } = await import('./db/db.js');
+    const { metadatenBeenden } = await import('./media/metadaten.js');
+    await migrieren(() => {});
+    await fs.mkdir(wurzel, { recursive: true });
+    app = await appBauen();
+    beenden = async () => {
+      await app.close();
+      await metadatenBeenden();
+      await pool.end();
+    };
+  }, 60_000);
+
+  afterAll(async () => {
+    await beenden?.();
+    if (tmp) await fs.rm(tmp, { recursive: true, force: true });
+  });
+
+  it('richtet beim ersten Start einen Admin ein, danach nie wieder', async () => {
+    expect((await app.inject({ url: '/api/einrichtung' })).json().eingerichtet).toBe(false);
+    const daten = { anzeigename: 'Noah', benutzername: 'noah', passwort: 'geheim1234', heimnetz: null, tailscale: null };
+    expect((await app.inject({ method: 'POST', url: '/api/einrichtung', payload: daten })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/api/einrichtung', payload: { ...daten, benutzername: 'boese' } })).statusCode).toBeGreaterThanOrEqual(400);
+    admin = await anmelden('noah', 'geheim1234');
+    expect(await existiert('Benutzer/Noah')).toBe(true);
+    expect(await existiert('Familie')).toBe(true);
+  });
+
+  it('lehnt falsche Passwörter und Anfragen ohne Anmeldung ab', async () => {
+    const r = await app.inject({ method: 'POST', url: '/api/anmelden', payload: { benutzername: 'noah', passwort: 'falsch' } });
+    expect(r.statusCode).toBe(401);
+    expect((await app.inject({ url: '/api/bereiche' })).statusCode).toBe(401);
+  });
+
+  it('lehnt Aktionen von fremden Webseiten ab', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/abmelden',
+      headers: { origin: 'https://boese.example', host: 'nas:3210', authorization: `Bearer ${admin}` },
+    });
+    expect(r.statusCode).toBe(403);
+  });
+
+  let meine = '';
+  let familie = '';
+  let ferien = '';
+
+  it('zeigt die Bereiche: eigener Ordner und Familie', async () => {
+    const { daten } = await holen('/bereiche');
+    const arten = daten.bereiche.map((b: any) => b.art).sort();
+    expect(arten).toEqual(['eigen', 'familie']);
+    meine = daten.bereiche.find((b: any) => b.art === 'eigen').ordnerId;
+    familie = daten.bereiche.find((b: any) => b.art === 'familie').ordnerId;
+  });
+
+  it('legt echte Ordner an und lehnt ungültige Namen ab', async () => {
+    const r = await senden(`/ordner/${meine}/unterordner`, { name: 'Ferien' });
+    expect(r.status).toBe(200);
+    ferien = r.daten.id;
+    expect(await existiert('Benutzer/Noah/Ferien')).toBe(true);
+    expect((await senden(`/ordner/${meine}/unterordner`, { name: 'Ferien' })).status).toBe(409);
+    expect((await senden(`/ordner/${meine}/unterordner`, { name: '../ausbruch' })).status).toBe(400);
+    expect((await senden(`/ordner/${meine}/unterordner`, { name: '.versteckt' })).status).toBe(400);
+  });
+
+  it('lädt Fotos samt Unterordnern hoch und erkennt Doppelte', async () => {
+    const r = await hochladen(ferien, [
+      { name: 'a.jpg', inhalt: bild(1) },
+      { name: 'b.jpg', relpfad: 'Tag 1', inhalt: bild(2) },
+    ]);
+    expect(r.status).toBe(200);
+    expect(r.daten.ergebnisse.map((e: any) => e.status)).toEqual(['neu', 'neu']);
+    expect(await existiert('Benutzer/Noah/Ferien/a.jpg')).toBe(true);
+    expect(await existiert('Benutzer/Noah/Ferien/Tag 1/b.jpg')).toBe(true);
+
+    const nochmal = await hochladen(ferien, [{ name: 'kopie.jpg', inhalt: bild(1) }]);
+    expect(nochmal.daten.ergebnisse[0].status).toBe('duplikat');
+    expect(await existiert('Benutzer/Noah/Ferien/kopie.jpg')).toBe(false);
+
+    const { daten } = await holen(`/ordner/${ferien}`);
+    expect(daten.medien).toHaveLength(1);
+    expect(daten.unterordner).toEqual([expect.objectContaining({ name: 'Tag 1', anzahl: 1 })]);
+  });
+
+  it('benennt um und verschiebt, auf der Festplatte genau gleich', async () => {
+    expect((await anfrage('PATCH', `/ordner/${ferien}`, admin, { name: 'Ferien 2026' })).status).toBe(200);
+    expect(await existiert('Benutzer/Noah/Ferien 2026/Tag 1/b.jpg')).toBe(true);
+    expect(await existiert('Benutzer/Noah/Ferien')).toBe(false);
+
+    expect((await senden(`/ordner/${ferien}/verschieben`, { zielId: familie })).status).toBe(200);
+    expect(await existiert('Familie/Ferien 2026/a.jpg')).toBe(true);
+
+    // In sich selbst verschieben geht nicht
+    const tag1 = (await holen(`/ordner/${ferien}`)).daten.unterordner[0].id;
+    expect((await senden(`/ordner/${ferien}/verschieben`, { zielId: tag1 })).status).toBe(400);
+
+    // Fotos verschieben
+    const a = (await holen(`/ordner/${ferien}`)).daten.medien[0].id;
+    expect((await senden('/medien/verschieben', { ids: [a], zielId: tag1 })).daten.anzahl).toBe(1);
+    expect(await existiert('Familie/Ferien 2026/Tag 1/a.jpg')).toBe(true);
+  });
+
+  it('legt Gelöschtes in den Papierkorb und holt es zurück', async () => {
+    expect((await anfrage('DELETE', `/ordner/${ferien}`, admin)).status).toBe(200);
+    expect(await existiert('Familie/Ferien 2026')).toBe(false);
+    const { daten } = await holen('/papierkorb');
+    expect(daten.eintraege).toHaveLength(1);
+    expect((await senden(`/papierkorb/${daten.eintraege[0].id}/wiederherstellen`)).status).toBe(200);
+    expect(await existiert('Familie/Ferien 2026/Tag 1/b.jpg')).toBe(true);
+  });
+
+  it('trennt private Bereiche und respektiert Freigaben', async () => {
+    const neu = await senden('/benutzer', { anzeigename: 'Mia', benutzername: 'mia', passwort: 'mia-passwort', istAdmin: false });
+    expect(neu.status).toBe(200);
+    mia = await anmelden('mia', 'mia-passwort');
+    const miaId = neu.daten.benutzer.id;
+
+    // Mia sieht ihren Bereich und die Familie, aber nicht Noahs privaten Ordner
+    const bereiche = (await holen('/bereiche', mia)).daten.bereiche.map((b: any) => b.ordnerId);
+    expect(bereiche).toContain(familie);
+    expect(bereiche).not.toContain(meine);
+    expect((await holen(`/ordner/${meine}`, mia)).status).toBe(404);
+
+    // Noah gibt einen Ordner zum Ansehen frei
+    const privat = (await senden(`/ordner/${meine}/unterordner`, { name: 'Für Mia' })).daten.id;
+    await hochladen(privat, [{ name: 'c.jpg', inhalt: bild(3) }]);
+    expect((await holen(`/ordner/${privat}`, mia)).status).toBe(404);
+    expect((await anfrage('PUT', `/ordner/${privat}/freigaben`, admin, { benutzerId: miaId, stufe: 1 })).status).toBe(200);
+
+    const sicht = await holen(`/ordner/${privat}`, mia);
+    expect(sicht.status).toBe(200);
+    expect(sicht.daten.ordner.stufe).toBe(1);
+    expect(sicht.daten.medien).toHaveLength(1);
+    // Nur ansehen: kein Anlegen, kein Hochladen, kein Löschen
+    expect((await senden(`/ordner/${privat}/unterordner`, { name: 'x' }, mia)).status).toBe(403);
+    expect((await hochladen(privat, [{ name: 'd.jpg', inhalt: bild(4) }], mia)).status).toBe(403);
+    expect((await anfrage('DELETE', `/ordner/${privat}`, mia)).status).toBe(403);
+    // Original ansehen geht
+    const id = sicht.daten.medien[0].id;
+    expect((await app.inject({ url: `/api/medien/${id}/original`, headers: { authorization: `Bearer ${mia}` } })).statusCode).toBe(200);
+
+    // Nur Admins verwalten Personen
+    expect((await holen('/benutzer', mia)).status).toBe(403);
+  });
+});
