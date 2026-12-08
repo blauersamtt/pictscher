@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/blauersamtt/pictscher/main/docker/i
 
 Das Skript fragt nach dem Fotoordner, legt [`docker-compose.yml`](docker/docker-compose.yml) samt `.env` an und startet Pictscher mit seiner Datenbank. Danach `http://<NAS-Adresse>:3210` öffnen: Ein Assistent führt durch die Einrichtung.
 
-**Unraid:** Vorlage [`docker/unraid/pictscher.xml`](docker/unraid/pictscher.xml). Vorher den Container `pgvector/pgvector:pg18` als Datenbank anlegen (Details stehen in der Vorlage).
+**Unraid:** Schritt-für-Schritt-Anleitung in [`docs/UNRAID.md`](docs/UNRAID.md), Vorlage in [`docker/unraid/pictscher.xml`](docker/unraid/pictscher.xml).
 
 **Aktualisieren:** `docker compose pull && docker compose up -d`. Pictscher meldet neue Versionen in den Einstellungen.
 

@@ -1,0 +1,80 @@
+# Pictscher auf Unraid
+
+Pictscher braucht zwei Container: die **Datenbank** (PostgreSQL mit pgvector) und **Pictscher** selbst.
+Rechne mit etwa 15 Minuten.
+
+> Beispielwerte: Server `192.168.1.10`, Fotos in der Freigabe `Images`. Ersetze sie durch deine.
+
+## 1. Ordner vorbereiten
+
+Im Unraid-Terminal (oben rechts `>_`):
+
+```sh
+mkdir -p /mnt/user/Images/Pictscher /mnt/user/appdata/pictscher/daten /mnt/user/appdata/pictscher/datenbank
+chown -R 99:100 /mnt/user/Images/Pictscher /mnt/user/appdata/pictscher/daten
+openssl rand -hex 24
+```
+
+Die letzte Zeile erzeugt ein zufälliges Passwort für die Datenbank. Kopiere es, du brauchst es zweimal.
+
+**Warum `chown`?** Pictscher läuft wie die meisten Unraid-Container als Benutzer `nobody` (99) in der Gruppe `users` (100).
+Legt Docker einen fehlenden Ordner selbst an, gehört er `root`, und Pictscher darf nicht hineinschreiben.
+Pictscher meldet das beim Start im Log mit genau diesem Befehl.
+
+## 2. Datenbank-Container
+
+Docker-Tab → **Add Container** (kein Template):
+
+| Feld | Wert |
+|---|---|
+| Name | `pictscher-datenbank` |
+| Repository | `pgvector/pgvector:pg18` |
+| Port | Container `5432` → Host `5433` |
+| Path | Container `/var/lib/postgresql` → Host `/mnt/user/appdata/pictscher/datenbank` |
+| Variable `POSTGRES_USER` | `pictscher` |
+| Variable `POSTGRES_DB` | `pictscher` |
+| Variable `POSTGRES_PASSWORD` | dein Passwort |
+
+Port, Pfad und Variablen fügst du einzeln über **Add another Path, Port, Variable …** hinzu.
+Im Log sollte am Ende `database system is ready to accept connections` stehen.
+
+## 3. Pictscher-Container
+
+Docker-Tab → **Add Container**, oben rechts **Advanced View** einschalten.
+Oder die Vorlage [`docker/unraid/pictscher.xml`](../docker/unraid/pictscher.xml) nach `/boot/config/plugins/dockerMan/templates-user/my-pictscher.xml` kopieren und unter **Template** auswählen.
+
+| Feld | Wert |
+|---|---|
+| Name | `pictscher` |
+| Repository | `ghcr.io/blauersamtt/pictscher:latest` |
+| Extra Parameters | `--user 99:100` |
+| Port | Container `3210` → Host `3210` |
+| Path `/bibliothek` | `/mnt/user/Images/Pictscher` (Read/Write): hier liegen deine Pictscher-Fotos |
+| Path `/daten` | `/mnt/user/appdata/pictscher/daten` (Read/Write): Vorschaubilder, gerne auf dem Cache |
+| Path `/extern` | `/mnt/user/Images` (**Read Only**): bestehende Fotos zum Einbinden |
+| Variable `PZ_DATENBANK_URL` | `postgres://pictscher:PASSWORT@192.168.1.10:5433/pictscher` |
+| Variable `TZ` | `Europe/Zurich` |
+
+Danach `http://192.168.1.10:3210` öffnen: Der Assistent führt durch die Einrichtung.
+
+## 4. Bestehende Fotos einbinden (z. B. PhotoPrism)
+
+In Pictscher: **Einstellungen → Ordner auf dem NAS → Ordner einbinden**.
+
+- Pfad: `/extern/<Unterordner>`, also der Ordner mit den Originalen, z. B. `/extern/photoprism/originals`.
+- **Nicht** `/extern` selbst wählen, wenn dein Pictscher-Ordner darin liegt: Sonst siehst du deine Pictscher-Fotos doppelt.
+- „Nur ansehen“ angehakt lassen: Pictscher verändert dort dann nichts. Mit `/extern` als *Read Only* ist das doppelt abgesichert.
+
+## Häufige Probleme
+
+| Problem | Lösung |
+|---|---|
+| Log: `password authentication failed for user "pictscher"` | Das Passwort in `PZ_DATENBANK_URL` stimmt nicht mit `POSTGRES_PASSWORD` überein. Meist ein Leerzeichen oder Tippfehler. |
+| Log: `Pictscher darf nicht in … schreiben` | Den im Log genannten `chown`-Befehl im Terminal ausführen, Container neu starten. |
+| Windows: „Sie benötigen Berechtigungen“ beim Kopieren in einen Pictscher-Ordner | Ab Version 0.1.0 legt Pictscher Ordner für die Gruppe `users` beschreibbar an. Ältere Ordner einmalig freigeben: `chmod -R u+rwX,g+rwX /mnt/user/Images/Pictscher` |
+| Image lässt sich nicht laden (`denied`, `unauthorized`) | Solange das Repository privat ist: `docker login ghcr.io -u <GitHub-Name>` mit einem Token (`read:packages`). Nach einem Unraid-Neustart wiederholen. |
+| Neue Fotos auf einem Netzlaufwerk erscheinen nicht | Variable `PZ_UEBERWACHUNG=abfragen` setzen. Unabhängig davon prüft Pictscher jede Nacht um 3 Uhr alles. |
+
+## Aktualisieren
+
+Docker-Tab → beim Pictscher-Container **Update**. Pictscher zeigt neue Versionen unter Einstellungen → System an.

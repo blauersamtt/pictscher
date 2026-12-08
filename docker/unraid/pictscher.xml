@@ -9,7 +9,8 @@
   <Project>https://github.com/blauersamtt/pictscher</Project>
   <Overview>Pictscher: deine Fotos in echten Ordnern, auf deinem NAS. Was du in Pictscher anlegst, verschiebst oder umbenennst, passiert genau so auch in deinem Share. Weboberfläche, Personen und Freigaben, Android-App (folgt).[br][br]
 [b]Benötigt eine Datenbank:[/b] Installiere vorher den Container [i]pgvector/pgvector:pg18[/i] (z. B. Name „pictscher-datenbank“, Variablen POSTGRES_USER=pictscher, POSTGRES_DB=pictscher, POSTGRES_PASSWORD=&lt;langes Passwort&gt;, Pfad /var/lib/postgresql → /mnt/user/appdata/pictscher/datenbank, Port 5432). Trage dann unten die Datenbank-Adresse ein.[br][br]
-Danach http://[IP]:3210 öffnen: Ein Assistent führt durch die Einrichtung.</Overview>
+[b]Ordner vorbereiten:[/b] Foto- und Datenordner vorher anlegen und Pictscher gehören lassen: chown -R 99:100 &lt;Ordner&gt;. Sonst meldet Pictscher im Log, dass es nicht schreiben darf.[br][br]
+Danach http://[IP]:3210 öffnen: Ein Assistent führt durch die Einrichtung. Ausführliche Anleitung: docs/UNRAID.md im Repository.</Overview>
   <Category>MediaServer:Photos Cloud:</Category>
   <WebUI>http://[IP]:[PORT:3210]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/blauersamtt/pictscher/main/docker/unraid/pictscher.xml</TemplateURL>
