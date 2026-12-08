@@ -1,0 +1,97 @@
+/*
+ * Pictscher – Design-Tokens
+ * Quelle der Wahrheit für Farben, Schrift, Abstände und Radien.
+ * Web-Oberfläche und App (über tokens.json) bauen darauf auf.
+ *
+ * Grundregel: Die Oberfläche ist neutral, damit die Fotos wirken.
+ * Bernstein ist das einzige Signal: Auswahl, Hauptaktion, Fokus, aktiver Ordner.
+ */
+
+:root {
+  /* Markenfarben */
+  --pz-night: #0B0D10;        /* Marke, Text, Dunkelmodus */
+  --pz-paper: #F2F3EF;        /* Hintergrund hell */
+  --pz-bernstein: #FF8A3D;    /* Signal auf dunklem Grund */
+  --pz-tiefbernstein: #B4500F;/* Signal auf hellem Grund, auch Text (Kontrast 6.5:1 auf Paper) */
+
+  /* Graphit-Skala (neutral, leicht kühl wie zerokool) */
+  --pz-graphit-950: #0B0D10;
+  --pz-graphit-900: #121519;
+  --pz-graphit-850: #181B20;
+  --pz-graphit-800: #1F2329;
+  --pz-graphit-700: #2A2F36;
+  --pz-graphit-500: #5B636E;
+  --pz-graphit-400: #8E97A3;
+  --pz-graphit-300: #B9BFC7;
+  --pz-graphit-200: #DCDFD9;
+  --pz-graphit-100: #E9EBE6;
+  --pz-graphit-50:  #F7F8F5;
+
+  /* Bedeutungsfarben – nur für Zustände, nie als Schmuck */
+  --pz-gesichert: #3DDC84;    --pz-gesichert-tief: #0F8A4F;
+  --pz-fehler: #FF6B5E;       --pz-fehler-tief: #C0362C;
+
+  /* Schrift */
+  --pz-font: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --pz-mono: "Geist Mono", ui-monospace, "Cascadia Code", Menlo, monospace;
+  --pz-text-xs: 12px;
+  --pz-text-sm: 14px;
+  --pz-text-md: 16px;
+  --pz-text-lg: 20px;
+  --pz-text-xl: 28px;
+  --pz-text-2xl: 44px;
+  --pz-text-3xl: 72px;
+
+  /* Abstände (4er-Raster) und Radien */
+  --pz-space-1: 4px;  --pz-space-2: 8px;  --pz-space-3: 12px; --pz-space-4: 16px;
+  --pz-space-6: 24px; --pz-space-8: 32px; --pz-space-12: 48px; --pz-space-16: 64px;
+  --pz-radius-foto: 6px;      /* Vorschaubilder: fast eckig, das Foto zählt */
+  --pz-radius-karte: 12px;    /* Ordnerkarten, Panels */
+  --pz-radius-marke: 16px;    /* nur die Marke (64er-Quadrat, wie zerokool) */
+  --pz-radius-pille: 999px;   /* Buttons, Status */
+
+  /* Bewegung */
+  --pz-dauer: 160ms;
+  --pz-kurve: cubic-bezier(.2, .7, .2, 1);
+
+  /* Rollen – hell */
+  --pz-bg: var(--pz-paper);
+  --pz-flaeche: #FFFFFF;
+  --pz-flaeche-2: var(--pz-graphit-100);
+  --pz-linie: var(--pz-graphit-200);
+  --pz-text: var(--pz-night);
+  --pz-text-leise: #5B636E;
+  --pz-akzent: var(--pz-tiefbernstein);
+  --pz-akzent-text: #FFFFFF;
+  --pz-ok: var(--pz-gesichert-tief);
+  --pz-err: var(--pz-fehler-tief);
+  --pz-betrachter: #000000;   /* Vollbild-Foto immer schwarz */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="hell"]) {
+    --pz-bg: var(--pz-graphit-950);
+    --pz-flaeche: var(--pz-graphit-900);
+    --pz-flaeche-2: var(--pz-graphit-800);
+    --pz-linie: var(--pz-graphit-700);
+    --pz-text: var(--pz-paper);
+    --pz-text-leise: var(--pz-graphit-400);
+    --pz-akzent: var(--pz-bernstein);
+    --pz-akzent-text: var(--pz-night);
+    --pz-ok: var(--pz-gesichert);
+    --pz-err: var(--pz-fehler);
+  }
+}
+
+:root[data-theme="dunkel"] {
+  --pz-bg: var(--pz-graphit-950);
+  --pz-flaeche: var(--pz-graphit-900);
+  --pz-flaeche-2: var(--pz-graphit-800);
+  --pz-linie: var(--pz-graphit-700);
+  --pz-text: var(--pz-paper);
+  --pz-text-leise: var(--pz-graphit-400);
+  --pz-akzent: var(--pz-bernstein);
+  --pz-akzent-text: var(--pz-night);
+  --pz-ok: var(--pz-gesichert);
+  --pz-err: var(--pz-fehler);
+}
