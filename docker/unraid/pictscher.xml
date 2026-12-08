@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>pictscher</Name>
+  <Repository>ghcr.io/blauersamtt/pictscher:latest</Repository>
+  <Registry>https://github.com/blauersamtt/pictscher/pkgs/container/pictscher</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/blauersamtt/pictscher/issues</Support>
+  <Project>https://github.com/blauersamtt/pictscher</Project>
+  <Overview>Pictscher: deine Fotos in echten Ordnern, auf deinem NAS. Was du in Pictscher anlegst, verschiebst oder umbenennst, passiert genau so auch in deinem Share. Weboberfläche, Personen und Freigaben, Android-App (folgt).[br][br]
+[b]Benötigt eine Datenbank:[/b] Installiere vorher den Container [i]pgvector/pgvector:pg18[/i] (z. B. Name „pictscher-datenbank“, Variablen POSTGRES_USER=pictscher, POSTGRES_DB=pictscher, POSTGRES_PASSWORD=&lt;langes Passwort&gt;, Pfad /var/lib/postgresql → /mnt/user/appdata/pictscher/datenbank, Port 5432). Trage dann unten die Datenbank-Adresse ein.[br][br]
+Danach http://[IP]:3210 öffnen: Ein Assistent führt durch die Einrichtung.</Overview>
+  <Category>MediaServer:Photos Cloud:</Category>
+  <WebUI>http://[IP]:[PORT:3210]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/blauersamtt/pictscher/main/docker/unraid/pictscher.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/blauersamtt/pictscher/main/brand/assets/app-icon/pictscher-256.png</Icon>
+  <ExtraParams>--user 99:100</ExtraParams>
+  <PostArgs/>
+  <Requires>Container pgvector/pgvector:pg18 (PostgreSQL mit Vektor-Erweiterung)</Requires>
+  <Config Name="Web-Port" Target="3210" Default="3210" Mode="tcp" Description="Port der Weboberfläche im Heimnetz" Type="Port" Display="always" Required="true" Mask="false">3210</Config>
+  <Config Name="Fotos" Target="/bibliothek" Default="/mnt/user/fotos/pictscher" Mode="rw" Description="Hier liegen deine Fotos. Diese Ordner siehst und bearbeitest du in Pictscher." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/fotos/pictscher</Config>
+  <Config Name="Daten" Target="/daten" Default="/mnt/user/appdata/pictscher/daten" Mode="rw" Description="Vorschaubilder, umgewandelte Videos, Einstellungen. Am besten auf dem Cache (SSD)." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/pictscher/daten</Config>
+  <Config Name="Bestehende Archive" Target="/extern" Default="/mnt/user/fotos" Mode="rw" Description="Optional: Ordner mit bestehenden Fotos zum Einbinden (Einstellungen → Ordner einbinden). Wer ganz sicher gehen will, stellt den Modus auf ro." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/fotos</Config>
+  <Config Name="Datenbank-Adresse" Target="PZ_DATENBANK_URL" Default="postgres://pictscher:PASSWORT@IP-DES-SERVERS:5432/pictscher" Mode="" Description="Verbindung zur pgvector-Datenbank. PASSWORT und IP-DES-SERVERS ersetzen." Type="Variable" Display="always" Required="true" Mask="true">postgres://pictscher:PASSWORT@IP-DES-SERVERS:5432/pictscher</Config>
+  <Config Name="Zeitzone" Target="TZ" Default="Europe/Zurich" Mode="" Description="Zeitzone" Type="Variable" Display="advanced" Required="false" Mask="false">Europe/Zurich</Config>
+  <Config Name="Parallele Vorschaubilder" Target="PZ_VORSCHAU_PARALLEL" Default="" Mode="" Description="Wie viele Vorschaubilder gleichzeitig entstehen. Leer = halbe Anzahl Kerne." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Ordner-Überwachung" Target="PZ_UEBERWACHUNG" Default="an|abfragen|aus" Mode="" Description="an = Änderungen auf dem NAS sofort sehen; abfragen = für Netzlaufwerke ohne Benachrichtigungen; aus = nur nächtlicher Abgleich" Type="Variable" Display="advanced" Required="false" Mask="false">an</Config>
+</Container>

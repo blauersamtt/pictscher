@@ -1,0 +1,39 @@
+import os from 'node:os';
+import path from 'node:path';
+
+function zahl(wert: string | undefined, standard: number): number {
+  const n = Number(wert);
+  return Number.isFinite(n) && n > 0 ? n : standard;
+}
+
+/** Alle Einstellungen kommen aus Umgebungsvariablen (PZ_…), damit Docker sie setzen kann. */
+export const config = {
+  version: '0.1.0',
+  port: zahl(process.env.PZ_PORT, 3210),
+  host: process.env.PZ_HOST ?? '0.0.0.0',
+  datenbankUrl: process.env.PZ_DATENBANK_URL ?? 'postgres://pictscher:pictscher@localhost:5432/pictscher',
+  /** Wurzel der Bibliothek, darin Benutzer/ und Familie/. */
+  bibliothekPfad: path.resolve(process.env.PZ_BIBLIOTHEK ?? '/bibliothek'),
+  /** Interne Daten: Vorschaubilder, umgewandelte Videos, Zwischenablage. */
+  datenPfad: path.resolve(process.env.PZ_DATEN ?? '/daten'),
+  /** Gebaute Weboberfläche. */
+  webPfad: process.env.PZ_WEB ? path.resolve(process.env.PZ_WEB) : null,
+  ffmpeg: process.env.PZ_FFMPEG ?? 'ffmpeg',
+  ffprobe: process.env.PZ_FFPROBE ?? 'ffprobe',
+  /** an | aus | abfragen (für Netzlaufwerke ohne Dateisystem-Ereignisse) */
+  ueberwachung: (process.env.PZ_UEBERWACHUNG ?? 'an') as 'an' | 'aus' | 'abfragen',
+  /** Wie viele Vorschaubilder gleichzeitig erzeugt werden. */
+  vorschauParallel: zahl(process.env.PZ_VORSCHAU_PARALLEL, Math.max(1, Math.floor(os.availableParallelism() / 2))),
+  /** Nur über HTTPS? Dann wird das Sitzungs-Cookie als secure markiert. */
+  sicheresCookie: process.env.PZ_SICHERES_COOKIE === '1',
+  papierkorbTage: zahl(process.env.PZ_PAPIERKORB_TAGE, 30),
+  /** Wie lange eine verschwundene Datei auf ihr Wiederauftauchen (Verschieben) wartet. */
+  vermisstMinuten: zahl(process.env.PZ_VERMISST_MINUTEN, 10),
+  logStufe: process.env.PZ_LOG ?? 'info',
+};
+
+export const pfade = {
+  vorschau: path.join(config.datenPfad, 'vorschau'),
+  video: path.join(config.datenPfad, 'video'),
+  temp: path.join(config.datenPfad, 'temp'),
+};

@@ -1,0 +1,49 @@
+# Pictscher mit Docker Compose.
+# Am einfachsten erzeugt install.sh diese Datei samt .env. Von Hand:
+#   1. .env.beispiel nach .env kopieren und anpassen (vor allem PZ_DB_PASSWORT und PZ_FOTOS)
+#   2. docker compose up -d
+#   3. Im Browser http://<NAS-Adresse>:3210 öffnen, der Assistent führt durch den Rest.
+# Aktualisieren: docker compose pull && docker compose up -d
+
+name: pictscher
+
+services:
+  pictscher:
+    image: ghcr.io/blauersamtt/pictscher:${PZ_VERSION:-latest}
+    container_name: pictscher
+    restart: unless-stopped
+    # Dateien gehören dieser Person auf dem NAS (Unraid: 99:100, Synology/TrueNAS: meist 1000:1000)
+    user: "${PZ_UID:-1000}:${PZ_GID:-1000}"
+    depends_on:
+      datenbank:
+        condition: service_healthy
+    ports:
+      - "${PZ_PORT:-3210}:3210"
+    environment:
+      PZ_DATENBANK_URL: postgres://pictscher:${PZ_DB_PASSWORT:?PZ_DB_PASSWORT fehlt in .env}@datenbank:5432/pictscher
+      TZ: ${TZ:-Europe/Zurich}
+    volumes:
+      # Deine Fotos: genau diese Ordner siehst und bearbeitest du in Pictscher
+      - ${PZ_FOTOS:?PZ_FOTOS fehlt in .env}:/bibliothek
+      # Vorschaubilder, umgewandelte Videos, Einstellungen (darf auf eine schnelle SSD)
+      - ${PZ_DATEN:-./daten}:/daten
+      # Optional: bestehende Fotoarchive zum Einbinden (Einstellungen → Ordner einbinden)
+      - ${PZ_EXTERN:-./extern}:/extern
+
+  datenbank:
+    image: pgvector/pgvector:pg18
+    container_name: pictscher-datenbank
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pictscher
+      POSTGRES_PASSWORD: ${PZ_DB_PASSWORT}
+      POSTGRES_DB: pictscher
+    volumes:
+      - ${PZ_DATENBANK:-./datenbank}:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pictscher -d pictscher"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Kleine NAS: Postgres genügsam halten
+    shm_size: 128mb

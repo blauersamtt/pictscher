@@ -1,0 +1,71 @@
+import fs from 'node:fs/promises';
+import { appBauen } from './app.js';
+import { abgelaufeneSitzungenLoeschen } from './auth/anmeldung.js';
+import { config, pfade } from './config.js';
+import { db, pool } from './db/db.js';
+import { migrieren } from './db/migrieren.js';
+import { bearbeiterRegistrieren } from './jobs/bearbeiter.js';
+import { einreihen, starten, stoppen } from './jobs/warteschlange.js';
+import { bibliothekLogSetzen } from './library/bibliotheken.js';
+import { papierkorbAufraeumen } from './library/dateioperationen.js';
+import { vermissteAufraeumen } from './library/scanner.js';
+import { alleBeenden, alleBeobachten } from './library/waechter.js';
+import { metadatenBeenden } from './media/metadaten.js';
+
+const app = await appBauen();
+const log = (text: string, fehler?: unknown) => (fehler ? app.log.error({ err: fehler }, text) : app.log.info(text));
+
+async function allesAbgleichen(): Promise<void> {
+  const bibs = await db.selectFrom('bibliothek').select('id').execute();
+  for (const b of bibs) await einreihen('vollscan', { bibliothek: b.id });
+}
+
+/** Führt eine Aufgabe regelmässig aus; Fehler landen im Protokoll statt den Server zu beenden. */
+function regelmaessig(name: string, ms: number, fn: () => Promise<unknown>): void {
+  setInterval(() => void fn().catch((f) => log(`${name} fehlgeschlagen`, f)), ms).unref();
+}
+
+try {
+  await migrieren((t) => app.log.info(t));
+  await Promise.all([config.bibliothekPfad, pfade.vorschau, pfade.video, pfade.temp].map((p) => fs.mkdir(p, { recursive: true })));
+
+  bibliothekLogSetzen(log);
+  bearbeiterRegistrieren();
+  await starten(log);
+  await alleBeobachten(log);
+  // Beim Start einmal alles abgleichen: fängt ab, was sich geändert hat, während Pictscher aus war
+  await allesAbgleichen();
+
+  regelmaessig('Aufräumen', 5 * 60_000, vermissteAufraeumen);
+  regelmaessig('Papierkorb leeren', 60 * 60_000, papierkorbAufraeumen);
+  regelmaessig('Sitzungen aufräumen', 60 * 60_000, abgelaufeneSitzungenLoeschen);
+  // Nachts um 3 Uhr eine Vollprüfung (die Dateiüberwachung kann auf Netzlaufwerken Ereignisse verpassen)
+  let letzteNacht = '';
+  regelmaessig('Nächtliche Prüfung', 10 * 60_000, async () => {
+    const jetzt = new Date();
+    const tag = jetzt.toDateString();
+    if (jetzt.getHours() === 3 && letzteNacht !== tag) {
+      letzteNacht = tag;
+      await allesAbgleichen();
+    }
+  });
+
+  await app.listen({ port: config.port, host: config.host });
+  log(`Pictscher ${config.version} läuft auf Port ${config.port}. Bibliothek: ${config.bibliothekPfad}`);
+} catch (fehler) {
+  log('Pictscher konnte nicht starten', fehler);
+  process.exit(1);
+}
+
+let beendet = false;
+async function beenden(signal: string): Promise<void> {
+  if (beendet) return;
+  beendet = true;
+  log(`${signal} erhalten, Pictscher wird beendet …`);
+  stoppen();
+  await Promise.allSettled([alleBeenden(), metadatenBeenden(), app.close()]);
+  await pool.end().catch(() => {});
+  process.exit(0);
+}
+process.on('SIGTERM', () => void beenden('SIGTERM'));
+process.on('SIGINT', () => void beenden('SIGINT'));

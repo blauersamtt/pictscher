@@ -1,0 +1,328 @@
+<script lang="ts">
+	import { get, originalUrl, patch, post, videoUrl, vorschauUrl } from './api';
+	import { bytes, datumZeit } from './format';
+	import Symbol from './Symbol.svelte';
+	import type { Krume, MediumDetails, MediumKurz } from './typen';
+	import { fehlerMelden, geaendert, melden } from './zustand.svelte';
+
+	/**
+	 * Vollbild-Betrachter: Pfeiltasten/Wischen blättern, Esc schliesst, I = Infos, F = Favorit.
+	 * Zeigt für Fotos das grosse Vorschaubild (schnell, auch für HEIC/RAW), Original per Download.
+	 */
+	let {
+		medien,
+		index = $bindable(null),
+		darfLoeschen = false
+	}: { medien: MediumKurz[]; index?: number | null; darfLoeschen?: boolean } = $props();
+
+	const m = $derived(index !== null ? medien[index] : null);
+	let infoOffen = $state(false);
+	let details: (MediumDetails & { brotkrumen?: Krume[] }) | null = $state(null);
+	let startX = 0;
+
+	$effect(() => {
+		const aktuell = m;
+		details = null;
+		if (!aktuell || !infoOffen) return;
+		get<{ medium: MediumDetails; ordner: { brotkrumen: Krume[] } }>(`/medien/${aktuell.id}`)
+			.then((r) => {
+				if (m?.id === aktuell.id) details = { ...r.medium, brotkrumen: r.ordner.brotkrumen };
+			})
+			.catch(fehlerMelden);
+	});
+
+	// Nachbarn vorladen, damit das Blättern sofort geht
+	$effect(() => {
+		if (index === null) return;
+		for (const k of [index - 1, index + 1]) {
+			const n = medien[k];
+			if (n && n.art !== 'video') new Image().src = vorschauUrl(n, 'gross');
+		}
+	});
+
+	function schliessen() {
+		index = null;
+	}
+	function blaettern(r: number) {
+		if (index === null) return;
+		const neu = index + r;
+		if (neu >= 0 && neu < medien.length) index = neu;
+	}
+
+	async function favorit() {
+		if (!m) return;
+		const neu = !m.favorit;
+		try {
+			await patch(`/medien/${m.id}`, { favorit: neu });
+			m.favorit = neu;
+		} catch (f) {
+			fehlerMelden(f);
+		}
+	}
+
+	async function weg() {
+		if (!m || index === null) return;
+		if (!confirm(`„${m.dateiname}“ in den Papierkorb legen?`)) return;
+		try {
+			await post('/medien/loeschen', { ids: [m.id] });
+			const i = index;
+			medien.splice(i, 1);
+			index = medien.length ? Math.min(i, medien.length - 1) : null;
+			melden('In den Papierkorb gelegt.');
+			geaendert();
+		} catch (f) {
+			fehlerMelden(f);
+		}
+	}
+
+	function taste(e: KeyboardEvent) {
+		if (index === null) return;
+		if (e.target instanceof HTMLInputElement) return;
+		if (e.key === 'Escape') schliessen();
+		else if (e.key === 'ArrowRight') blaettern(1);
+		else if (e.key === 'ArrowLeft') blaettern(-1);
+		else if (e.key === 'i') infoOffen = !infoOffen;
+		else if (e.key === 'f') favorit();
+		else if (e.key === 'Delete' && darfLoeschen) weg();
+		else return;
+		e.preventDefault();
+	}
+</script>
+
+<svelte:window onkeydown={taste} />
+
+{#if m && index !== null}
+	<div
+		class="betrachter"
+		role="dialog"
+		aria-modal="true"
+		aria-label={m.dateiname}
+		tabindex="-1"
+		ontouchstart={(e) => (startX = e.touches[0].clientX)}
+		ontouchend={(e) => {
+			const d = e.changedTouches[0].clientX - startX;
+			if (Math.abs(d) > 60) blaettern(d < 0 ? 1 : -1);
+		}}
+	>
+		<header>
+			<button class="knopf still rund hell" onclick={schliessen} title="Schliessen (Esc)"><Symbol name="schliessen" /></button>
+			<div class="titel">
+				<b>{m.dateiname}</b>
+				<span>{datumZeit(m.aufgenommen_am)}</span>
+			</div>
+			<div class="werkzeuge">
+				<button class="knopf still rund hell" class:an={m.favorit} onclick={favorit} title="Favorit (F)">
+					<Symbol name="stern" gefuellt={m.favorit} />
+				</button>
+				<a class="knopf still rund hell" href={originalUrl(m.id, true)} title="Original herunterladen"><Symbol name="herunterladen" /></a>
+				<button class="knopf still rund hell" class:an={infoOffen} onclick={() => (infoOffen = !infoOffen)} title="Infos (I)"><Symbol name="info" /></button>
+				{#if darfLoeschen}
+					<button class="knopf still rund hell" onclick={weg} title="In den Papierkorb (Entf)"><Symbol name="papierkorb" /></button>
+				{/if}
+			</div>
+		</header>
+
+		<div class="buehne">
+			{#key m.id}
+				{#if m.art === 'video'}
+					<!-- svelte-ignore a11y_media_has_caption -->
+					<video src={videoUrl(m.id)} poster={vorschauUrl(m, 'gross')} controls autoplay playsinline></video>
+				{:else}
+					<img src={vorschauUrl(m, 'gross')} alt={m.dateiname} />
+				{/if}
+			{/key}
+			{#if index > 0}
+				<button class="pfeil links" onclick={() => blaettern(-1)} aria-label="Vorheriges"><Symbol name="links" groesse={28} /></button>
+			{/if}
+			{#if index < medien.length - 1}
+				<button class="pfeil rechts" onclick={() => blaettern(1)} aria-label="Nächstes"><Symbol name="rechts" groesse={28} /></button>
+			{/if}
+		</div>
+
+		{#if infoOffen}
+			<aside class="info">
+				<h3>Infos</h3>
+				{#if !details}
+					<p class="leise">Lädt …</p>
+				{:else}
+					<dl>
+						<dt>Datei</dt>
+						<dd>{details.dateiname}<br /><span class="leise">{bytes(details.groesse)}{details.breite ? ` · ${details.breite} × ${details.hoehe}` : ''}</span></dd>
+						<dt>Aufgenommen</dt>
+						<dd>{datumZeit(details.aufgenommen_am) || '–'}</dd>
+						{#if details.brotkrumen}
+							<dt>Ordner</dt>
+							<dd>
+								<a href="/ordner/{details.brotkrumen.at(-1)?.id}" onclick={schliessen}>{details.brotkrumen.map((k) => k.name).join(' / ')}</a>
+							</dd>
+						{/if}
+						{#if details.kamera_modell}
+							<dt>Kamera</dt>
+							<dd>
+								{[details.kamera_marke, details.kamera_modell].filter(Boolean).join(' ')}
+								{#if details.objektiv}<br /><span class="leise">{details.objektiv}</span>{/if}
+							</dd>
+						{/if}
+						{#if details.blende || details.belichtung || details.iso}
+							<dt>Belichtung</dt>
+							<dd class="mono">
+								{[details.blende && `ƒ/${details.blende}`, details.belichtung && `${details.belichtung} s`, details.iso && `ISO ${details.iso}`, details.brennweite && `${details.brennweite} mm`]
+									.filter(Boolean)
+									.join(' · ')}
+							</dd>
+						{/if}
+						{#if details.breitengrad !== null && details.laengengrad !== null}
+							<dt>Ort</dt>
+							<dd class="mono">
+								<a href="https://www.openstreetmap.org/?mlat={details.breitengrad}&mlon={details.laengengrad}#map=15/{details.breitengrad}/{details.laengengrad}" target="_blank" rel="noreferrer"
+									>{details.breitengrad.toFixed(5)}, {details.laengengrad.toFixed(5)}</a
+								>
+							</dd>
+						{/if}
+						{#if details.art === 'video'}
+							<dt>Video</dt>
+							<dd class="mono">{details.video_codec ?? '?'}{details.video_status === 'offen' ? ' · wird fürs Web umgewandelt …' : ''}</dd>
+						{/if}
+					</dl>
+				{/if}
+			</aside>
+		{/if}
+	</div>
+{/if}
+
+<style>
+	.betrachter {
+		position: fixed;
+		inset: 0;
+		z-index: 50;
+		background: var(--pz-betrachter);
+		color: #f2f3ef;
+		display: grid;
+		grid-template-columns: 1fr auto;
+		grid-template-rows: auto 1fr;
+	}
+	header {
+		grid-column: 1 / -1;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 10px 14px;
+		background: linear-gradient(rgb(0 0 0 / 0.6), transparent);
+		position: absolute;
+		inset: 0 0 auto 0;
+		z-index: 2;
+	}
+	.titel {
+		flex: 1;
+		min-width: 0;
+		display: grid;
+	}
+	.titel b {
+		font-weight: 600;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.titel span {
+		font: 500 12px var(--pz-mono);
+		opacity: 0.7;
+	}
+	.werkzeuge {
+		display: flex;
+		gap: 4px;
+	}
+	.hell {
+		color: #f2f3ef;
+	}
+	.hell:hover {
+		background: rgb(255 255 255 / 0.12);
+	}
+	.an {
+		color: var(--pz-bernstein);
+	}
+	.buehne {
+		grid-row: 1 / -1;
+		position: relative;
+		display: grid;
+		place-items: center;
+		min-height: 0;
+		overflow: hidden;
+	}
+	.buehne img,
+	.buehne video {
+		max-width: 100%;
+		max-height: 100vh;
+		object-fit: contain;
+	}
+	.pfeil {
+		position: absolute;
+		top: 50%;
+		translate: 0 -50%;
+		width: 48px;
+		height: 72px;
+		border: 0;
+		border-radius: 12px;
+		background: rgb(0 0 0 / 0.25);
+		color: #fff;
+		display: grid;
+		place-items: center;
+		cursor: pointer;
+		opacity: 0.6;
+	}
+	.pfeil:hover {
+		opacity: 1;
+		background: rgb(0 0 0 / 0.5);
+	}
+	.pfeil.links {
+		left: 12px;
+	}
+	.pfeil.rechts {
+		right: 12px;
+	}
+	.info {
+		grid-row: 1 / -1;
+		width: 320px;
+		background: var(--pz-graphit-900);
+		border-left: 1px solid var(--pz-graphit-700);
+		padding: 72px 20px 20px;
+		overflow: auto;
+	}
+	.info h3 {
+		margin-bottom: 14px;
+	}
+	dl {
+		margin: 0;
+		display: grid;
+		gap: 4px;
+	}
+	dt {
+		font: 500 11px var(--pz-mono);
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--pz-graphit-400);
+		margin-top: 12px;
+	}
+	dd {
+		margin: 0;
+		word-break: break-word;
+	}
+	.info .leise {
+		color: var(--pz-graphit-400);
+	}
+	.info a {
+		color: var(--pz-bernstein);
+		text-decoration: none;
+	}
+	@media (max-width: 700px) {
+		.info {
+			position: absolute;
+			inset: auto 0 0 0;
+			width: auto;
+			max-height: 55vh;
+			border-left: 0;
+			border-top: 1px solid var(--pz-graphit-700);
+			padding-top: 20px;
+			z-index: 3;
+		}
+	}
+</style>
