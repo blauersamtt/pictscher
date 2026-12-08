@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+web/build
+web/.svelte-kit
+.dev
+.env*
+.vorschau
+.git
+.claude
+docs

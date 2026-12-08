@@ -1,0 +1,76 @@
+/* Grundstil der Weboberfläche. Farben/Abstände kommen aus brand/tokens.css. */
+
+:root {
+	--pz-font: 'Geist Variable', 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--pz-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, 'Cascadia Code', Menlo, monospace;
+	--seitenleiste: 248px;
+	color-scheme: light dark;
+}
+:root[data-theme='hell'] { color-scheme: light; }
+:root[data-theme='dunkel'] { color-scheme: dark; }
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; }
+body {
+	background: var(--pz-bg);
+	color: var(--pz-text);
+	font: 400 var(--pz-text-sm) / 1.5 var(--pz-font);
+	-webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 { margin: 0; line-height: 1.15; }
+h1 { font-size: var(--pz-text-xl); font-weight: 700; letter-spacing: -0.03em; }
+h2 { font-size: var(--pz-text-lg); font-weight: 650; letter-spacing: -0.02em; }
+h3 { font-size: var(--pz-text-md); font-weight: 600; }
+p { margin: 0; }
+a { color: inherit; }
+img { display: block; }
+
+:focus-visible { outline: 2px solid var(--pz-akzent); outline-offset: 2px; }
+
+.leise { color: var(--pz-text-leise); }
+.mono { font-family: var(--pz-mono); }
+.klein { font-size: var(--pz-text-xs); }
+
+/* ── Knöpfe ── */
+.knopf {
+	display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+	height: 36px; padding: 0 16px; border-radius: var(--pz-radius-pille);
+	border: 1px solid var(--pz-linie); background: var(--pz-flaeche); color: var(--pz-text);
+	font: 500 var(--pz-text-sm) var(--pz-font); cursor: pointer; white-space: nowrap; text-decoration: none;
+	transition: background var(--pz-dauer) var(--pz-kurve), border-color var(--pz-dauer) var(--pz-kurve);
+}
+.knopf:hover { background: var(--pz-flaeche-2); }
+.knopf:disabled { opacity: 0.5; cursor: default; }
+.knopf.haupt { background: var(--pz-akzent); border-color: var(--pz-akzent); color: var(--pz-akzent-text); font-weight: 600; }
+.knopf.haupt:hover { filter: brightness(1.06); }
+.knopf.gefahr { color: var(--pz-err); }
+.knopf.still { background: transparent; border-color: transparent; }
+.knopf.still:hover { background: var(--pz-flaeche-2); }
+.knopf.rund { width: 36px; padding: 0; }
+.knopf.gross { height: 44px; padding: 0 22px; font-size: var(--pz-text-md); }
+
+/* ── Formulare ── */
+.feld { display: grid; gap: 6px; }
+.feld > span { font-weight: 500; }
+.feld small { color: var(--pz-text-leise); }
+.eingabe, select.eingabe {
+	height: 40px; padding: 0 12px; border-radius: 10px; width: 100%;
+	border: 1px solid var(--pz-linie); background: var(--pz-flaeche); color: var(--pz-text);
+	font: 400 var(--pz-text-sm) var(--pz-font);
+}
+.eingabe:focus { outline: none; border-color: var(--pz-akzent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pz-akzent) 22%, transparent); }
+.fehlertext { color: var(--pz-err); font-weight: 500; }
+
+/* ── Karten / Panels ── */
+.panel { background: var(--pz-flaeche); border: 1px solid var(--pz-linie); border-radius: var(--pz-radius-karte); padding: var(--pz-space-6); }
+
+/* ── Tabellen ── */
+table.liste { width: 100%; border-collapse: collapse; }
+table.liste th { text-align: left; font-weight: 500; color: var(--pz-text-leise); font-size: var(--pz-text-xs); text-transform: uppercase; letter-spacing: 0.06em; padding: 8px 10px; border-bottom: 1px solid var(--pz-linie); }
+table.liste td { padding: 10px; border-bottom: 1px solid var(--pz-linie); vertical-align: middle; }
+
+.marke-pille { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--pz-flaeche-2); font: 500 var(--pz-text-xs) var(--pz-mono); }
