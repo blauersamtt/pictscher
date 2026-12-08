@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brandbook · pictscher</title>
+<meta name="description" content="Brandbook von Pictscher: Name, Logo, Farben, Schrift, Bausteine, App-Icon und Sprache.">
+<meta name="theme-color" content="#0B0D10">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--pz-bg); color: var(--pz-text);
+    font: 400 17px/1.6 var(--pz-font); -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--pz-akzent); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--pz-akzent); outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+  .mono { font-family: var(--pz-mono); }
+  .leise { color: var(--pz-text-leise); }
+
+  /* Kopf */
+  .kopf { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(12px);
+    background: color-mix(in srgb, var(--pz-bg) 82%, transparent); border-bottom: 1px solid var(--pz-linie); }
+  .kopf .wrap { display: flex; align-items: center; gap: 16px; height: 60px; }
+  .kopf .wortmarke { display: flex; align-items: center; gap: 10px; font: 600 19px var(--pz-font); letter-spacing: -.03em; text-decoration: none; color: var(--pz-text); }
+  .kopf .wortmarke img { width: 28px; height: 28px; }
+  .markbild { border-radius: 25%; box-shadow: 0 0 0 1px var(--pz-linie); }
+  .kopf nav { margin-left: auto; display: flex; gap: 18px; font: 500 14px var(--pz-mono); }
+  .kopf nav a { color: var(--pz-text-leise); text-decoration: none; }
+  .kopf nav a:hover { color: var(--pz-text); }
+  .thema { border: 1px solid var(--pz-linie); background: var(--pz-flaeche); color: var(--pz-text);
+    border-radius: var(--pz-radius-pille); padding: 6px 12px; font: 500 13px var(--pz-mono); cursor: pointer; }
+  @media (max-width: 860px) { .kopf nav { display: none; } .thema { margin-left: auto; } }
+
+  /* Held */
+  .held { padding-top: 96px; padding-bottom: 72px; }
+  .held .zeile { font: 500 14px var(--pz-mono); color: var(--pz-text-leise); }
+  .held h1 { display: flex; align-items: center; gap: 24px; margin: 20px 0 16px;
+    font: 700 clamp(56px, 10vw, 112px)/1 var(--pz-font); letter-spacing: -.05em; }
+  .held h1 img { width: clamp(64px, 10vw, 112px); height: auto; }
+  .held p { font-size: clamp(20px, 2.4vw, 26px); line-height: 1.4; max-width: 30ch; margin: 0; }
+  .pfad { font: 500 15px var(--pz-mono); color: var(--pz-text-leise); }
+  .held p.pfad { max-width: none; font-size: 17px; }
+  .pfad b { color: var(--pz-akzent); font-weight: 600; }
+  .pfad span { color: var(--pz-text); }
+
+  /* Abschnitte */
+  section { padding: 72px 0; border-top: 1px solid var(--pz-linie); }
+  .label { font: 500 14px var(--pz-mono); color: var(--pz-akzent); margin: 0 0 8px; }
+  h2 { font: 700 clamp(32px, 4.4vw, 44px)/1.1 var(--pz-font); letter-spacing: -.035em; margin: 0 0 16px; }
+  h3 { font: 600 20px/1.3 var(--pz-font); letter-spacing: -.02em; margin: 0 0 6px; }
+  .einleitung { max-width: 62ch; font-size: 19px; margin: 0 0 40px; }
+  .raster { display: grid; gap: 20px; }
+  .r2 { grid-template-columns: repeat(2, 1fr); }
+  .r3 { grid-template-columns: repeat(3, 1fr); }
+  .r4 { grid-template-columns: repeat(4, 1fr); }
+  .r5 { grid-template-columns: repeat(5, 1fr); }
+  @media (max-width: 860px) { .r2, .r3, .r4, .r5 { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 520px) { .r2, .r3, .r4, .r5 { grid-template-columns: 1fr; } }
+  .karte { background: var(--pz-flaeche); border: 1px solid var(--pz-linie); border-radius: var(--pz-radius-karte); padding: 24px; }
+  .karte p { margin: 0; }
+  .klein { font-size: 14px; }
+
+  /* Name */
+  .gleichung { display: flex; align-items: center; justify-content: center; gap: 20px; flex-wrap: wrap;
+    margin-top: 28px; font: 500 18px var(--pz-mono); }
+  .gleichung .gross { font: 600 28px var(--pz-font); letter-spacing: -.03em; }
+
+  /* Logo */
+  .buehne { display: grid; place-items: center; min-height: 240px; border-radius: var(--pz-radius-karte); border: 1px solid var(--pz-linie); }
+  .buehne.hell { background: var(--pz-paper); }
+  .buehne.dunkel { background: var(--pz-night); border-color: var(--pz-graphit-700); }
+  .buehne img { width: min(360px, 80%); }
+  .bildunterschrift { font: 500 13px var(--pz-mono); color: var(--pz-text-leise); margin-top: 10px; }
+  .konstruktion { display: grid; grid-template-columns: 260px 1fr; gap: 32px; align-items: center; margin-top: 28px; }
+  @media (max-width: 720px) { .konstruktion { grid-template-columns: 1fr; } }
+  .gitter { position: relative; width: 260px; height: 260px; border-radius: 12px; overflow: hidden;
+    background-image: linear-gradient(var(--pz-linie) 1px, transparent 1px), linear-gradient(90deg, var(--pz-linie) 1px, transparent 1px);
+    background-size: 16.25px 16.25px; background-color: var(--pz-flaeche); }
+  .gitter img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .gitter::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image: linear-gradient(rgba(255,138,61,.35) 1px, transparent 1px), linear-gradient(90deg, rgba(255,138,61,.35) 1px, transparent 1px);
+    background-size: 16.25px 16.25px; }
+  .masse { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 28px; }
+  @media (max-width: 720px) { .masse { grid-template-columns: 1fr 1fr; } }
+  .masse b { display: block; font: 700 30px var(--pz-font); letter-spacing: -.03em; }
+  .verbote { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 16px; }
+  @media (max-width: 720px) { .verbote { grid-template-columns: 1fr 1fr; } }
+  .verbot { text-align: center; }
+  .verbot .flaeche { height: 120px; display: grid; place-items: center; border-radius: 10px; background: var(--pz-flaeche-2); }
+  .verbot img { width: 64px; }
+  .verbot .x { color: var(--pz-err); font-weight: 700; }
+
+  /* Entwürfe */
+  .entwurf { text-align: center; padding: 20px 12px; position: relative; }
+  .entwurf img { width: 96px; height: 96px; }
+  .entwurf .klein-reihe { display: flex; gap: 10px; justify-content: center; align-items: end; margin: 12px 0 8px; }
+  .entwurf .klein-reihe img { width: 32px; height: 32px; } .entwurf .klein-reihe img + img { width: 16px; height: 16px; }
+  .entwurf.gewaehlt { border-color: var(--pz-akzent); box-shadow: 0 0 0 1px var(--pz-akzent); }
+  .marker { position: absolute; top: 10px; right: 10px; font: 600 11px var(--pz-mono); text-transform: uppercase;
+    background: var(--pz-akzent); color: var(--pz-akzent-text); padding: 2px 8px; border-radius: 999px; }
+
+  /* Farben */
+  .farbe { border-radius: var(--pz-radius-karte); overflow: hidden; border: 1px solid var(--pz-linie); background: var(--pz-flaeche); }
+  .farbe .feld { height: 132px; display: flex; align-items: end; padding: 14px; font: 600 28px var(--pz-font); }
+  .farbe .info { padding: 14px 16px 16px; }
+  .farbe code { font: 500 13px var(--pz-mono); color: var(--pz-text-leise); display: block; }
+  .anteil { display: flex; height: 18px; border-radius: 999px; overflow: hidden; margin-top: 24px; border: 1px solid var(--pz-linie); }
+  .skala { display: flex; border-radius: 10px; overflow: hidden; margin-top: 12px; }
+  .skala div { flex: 1; height: 56px; display: flex; align-items: end; padding: 6px; font: 500 11px var(--pz-mono); }
+
+  /* Schrift */
+  .schriftprobe { display: grid; grid-template-columns: 220px 1fr; gap: 24px; padding: 24px 0; border-bottom: 1px solid var(--pz-linie); align-items: baseline; }
+  @media (max-width: 720px) { .schriftprobe { grid-template-columns: 1fr; gap: 6px; } }
+  .schriftprobe .was { font: 500 13px var(--pz-mono); color: var(--pz-text-leise); }
+
+  /* Bausteine: Mini-Oberfläche */
+  .ui { display: grid; grid-template-columns: 220px 1fr; min-height: 440px; border: 1px solid var(--pz-linie);
+    border-radius: 14px; overflow: hidden; background: var(--pz-bg); }
+  @media (max-width: 760px) { .ui { grid-template-columns: 1fr; } .ui .leiste { display: none; } }
+  .leiste { background: var(--pz-flaeche); border-right: 1px solid var(--pz-linie); padding: 16px 10px; font-size: 14px; }
+  .leiste .titel { font: 500 11px var(--pz-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--pz-text-leise); padding: 10px 10px 6px; }
+  .leiste a { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; color: var(--pz-text); text-decoration: none; }
+  .leiste a:hover { background: var(--pz-flaeche-2); }
+  .leiste a.aktiv { background: color-mix(in srgb, var(--pz-akzent) 14%, transparent); color: var(--pz-akzent); font-weight: 600; }
+  .leiste .ein { padding-left: 28px; } .leiste .ein2 { padding-left: 46px; }
+  .ordnersymbol { width: 16px; height: 13px; flex: none; }
+  .haupt { padding: 20px 24px; }
+  .haupt .oben { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  .haupt .oben .pfad { flex: 1; min-width: 200px; }
+  .knopf { display: inline-flex; align-items: center; gap: 8px; border-radius: var(--pz-radius-pille); padding: 8px 16px;
+    font: 600 14px var(--pz-font); border: 1px solid var(--pz-linie); background: var(--pz-flaeche); color: var(--pz-text); cursor: pointer; }
+  .knopf.haupt-aktion { background: var(--pz-akzent); color: var(--pz-akzent-text); border-color: var(--pz-akzent); }
+  .ordner-reihe { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 190px)); gap: 14px; margin-bottom: 22px; }
+  .ordnerkarte { text-decoration: none; color: var(--pz-text); }
+  .ordnerkarte .stapel { position: relative; aspect-ratio: 4/3; margin-bottom: 8px; }
+  .ordnerkarte .stapel i { position: absolute; inset: 0; border-radius: 8px; border: 2px solid var(--pz-bg); }
+  .ordnerkarte .stapel i:nth-child(1) { transform: translate(8px, -6px) scale(.94); opacity: .55; }
+  .ordnerkarte .stapel i:nth-child(2) { transform: translate(4px, -3px) scale(.97); opacity: .8; }
+  .ordnerkarte b { display: block; font-size: 14px; font-weight: 600; }
+  .ordnerkarte small { font: 500 12px var(--pz-mono); color: var(--pz-text-leise); }
+  .fotoraster { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+  @media (max-width: 520px) { .fotoraster { grid-template-columns: repeat(4, 1fr); } }
+  .foto { aspect-ratio: 1; border-radius: var(--pz-radius-foto); position: relative; }
+  .foto.sel { outline: 3px solid var(--pz-akzent); outline-offset: -3px; }
+  .foto.sel::after { content: "✓"; position: absolute; top: 6px; left: 6px; width: 20px; height: 20px; border-radius: 50%;
+    background: var(--pz-akzent); color: var(--pz-akzent-text); font: 700 12px/20px var(--pz-font); text-align: center; }
+  .tag { font: 600 13px var(--pz-mono); margin: 0 0 8px; color: var(--pz-text-leise); }
+  /* Platzhalter-Fotos: Verläufe statt echter Bilder */
+  .f1 { background: linear-gradient(160deg, #f6d365, #fda085); } .f2 { background: linear-gradient(160deg, #84fab0, #2f8f83); }
+  .f3 { background: linear-gradient(160deg, #a1c4fd, #4a6fa5); } .f4 { background: linear-gradient(160deg, #fbc2eb, #8f5e99); }
+  .f5 { background: linear-gradient(160deg, #e0c3a0, #6e4b2a); } .f6 { background: linear-gradient(160deg, #cfd9df, #5c6b77); }
+  .f7 { background: linear-gradient(160deg, #ffecd2, #d67b4c); } .f8 { background: linear-gradient(160deg, #89f7fe, #2b5876); }
+  .f9 { background: linear-gradient(160deg, #3a3a3a, #121212); }
+
+  .status { display: inline-flex; align-items: center; gap: 8px; font: 500 13px var(--pz-mono);
+    border: 1px solid var(--pz-linie); border-radius: 999px; padding: 6px 12px; background: var(--pz-flaeche); }
+  .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pz-ok); }
+  .status.err::before { background: var(--pz-err); }
+  .status.laeuft::before { background: var(--pz-akzent); animation: puls 1.4s infinite; }
+  @keyframes puls { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .status.laeuft::before { animation: none; } }
+
+  /* App-Icon */
+  .icon-reihe { display: flex; gap: 28px; flex-wrap: wrap; align-items: end; }
+  .icon-reihe figure { margin: 0; text-align: center; }
+  .icon-reihe img { display: block; width: 108px; height: 108px; }
+  .maske-kreis { border-radius: 50%; }
+  .maske-squircle { border-radius: 32%; }
+  .maske-tropfen { border-radius: 50% 50% 50% 12%; }
+  .ebene { width: 108px; height: 108px; position: relative; border-radius: 8px; overflow: hidden; outline: 1px dashed var(--pz-linie); }
+  .ebene .zone { position: absolute; left: 21px; top: 21px; width: 66px; height: 66px; border-radius: 50%; border: 1px dashed var(--pz-akzent); }
+  .themed { background: #DCE3D6; padding: 14px; border-radius: 50%; width: 108px; height: 108px; display: grid; place-items: center; }
+  .themed img { width: 108px; height: 108px; filter: brightness(0) saturate(100%) invert(26%) sepia(10%) saturate(800%) hue-rotate(60deg); }
+
+  /* Sprache */
+  .so li, .nicht li { margin: 8px 0; }
+  .so h3 { color: var(--pz-ok); } .nicht h3 { color: var(--pz-err); }
+
+  /* Downloads */
+  .datei { display: flex; gap: 16px; align-items: center; text-decoration: none; color: var(--pz-text); }
+  .datei .vorschau { width: 72px; height: 72px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--pz-flaeche-2); }
+  .datei .vorschau img { max-width: 56px; max-height: 56px; }
+  .datei b { display: block; font: 600 14px var(--pz-mono); }
+
+  footer { padding: 48px 0 64px; border-top: 1px solid var(--pz-linie); font: 500 14px var(--pz-mono); color: var(--pz-text-leise); }
+  footer .wrap { display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
+</style>
+</head>
+<body>
+<header class="kopf">
+  <div class="wrap">
+    <a class="wortmarke" href="#"><img class="markbild" src="assets/mark.svg" alt="">pictscher</a>
+    <nav aria-label="Abschnitte">
+      <a href="#name">name</a><a href="#logo">logo</a><a href="#farben">farben</a><a href="#schrift">schrift</a>
+      <a href="#bausteine">bausteine</a><a href="#app-icon">app-icon</a><a href="#sprache">sprache</a><a href="#dateien">dateien</a>
+    </nav>
+    <button class="thema" id="thema" type="button" aria-label="Hell oder dunkel umschalten">◐ auto</button>
+  </div>
+</header>
+
+<main id="main">
+  <div class="held wrap">
+    <div class="zeile">Brandbook · v0.1 · Dez 2026 · ein zerokool-Projekt</div>
+    <h1><img class="markbild" src="assets/mark.svg" alt="Pictscher-Marke">pictscher</h1>
+    <p>Deine Fotos. Deine Ordner. Dein Server.</p>
+    <p class="pfad" style="margin-top:28px">/bibliothek<b>/</b>familie<b>/</b>ferien<b>/</b><span>2026-tessin</span></p>
+  </div>
+
+  <!-- 01 Name -->
+  <section id="name"><div class="wrap">
+    <p class="label">01 // name</p>
+    <h2>Woher „Pictscher“ kommt</h2>
+    <p class="einleitung">So sagt man „Picture“ auf Schweizerdeutsch. Der Name ist mit einem Augenzwinkern gemeint, beschreibt aber trotzdem genau, worum es geht.</p>
+    <div class="raster r3">
+      <div class="karte"><p class="label">„pictscher“</p><h3>Picture, wie man es hier sagt</h3><p>Kein englischer Tech-Name, der so tut als käme er aus dem Silicon Valley. Ein Foto ist e Pictscher.</p></div>
+      <div class="karte"><p class="label">ordner/</p><h3>Ordnung, die bleibt</h3><p>Pictscher sortiert nicht in eine Datenbank, die nur es selbst versteht. Jeder Ordner ist ein echter Ordner auf deinem NAS.</p></div>
+      <div class="karte"><p class="label">zerokool.ch</p><h3>Läuft, nicht nur Repo</h3><p>Ein Projekt aus dem zerokool-Labor: gleiche Schrift, gleiche Ruhe, eigene Farbe.</p></div>
+    </div>
+    <div class="gleichung"><span class="gross">der ordner</span><span class="leise">+</span><span class="gross">das bild</span><span class="leise">=</span><span class="gross">pictscher</span></div>
+  </div></section>
+
+  <!-- 02 Logo -->
+  <section id="logo"><div class="wrap">
+    <p class="label">02 // logo</p>
+    <h2>Marke und Wortmarke</h2>
+    <p class="einleitung">Die <b>Marke</b> ist ein Ordner, in dem ein zweiter Ordner steckt, und darin das Bild. Ordner im Ordner, das ist die Idee von Pictscher in einem Zeichen. Die <b>Wortmarke</b> ist Geist SemiBold, immer klein geschrieben.</p>
+    <div class="raster r2">
+      <div><div class="buehne hell"><img src="assets/logo.svg" alt="Pictscher-Logo positiv"></div><div class="bildunterschrift">Positiv · auf Paper</div></div>
+      <div><div class="buehne dunkel"><img src="assets/logo-negativ.svg" alt="Pictscher-Logo negativ"></div><div class="bildunterschrift">Negativ · auf Night</div></div>
+    </div>
+    <div class="konstruktion">
+      <div class="gitter"><img src="assets/mark.svg" alt="Marke auf 64er-Raster"></div>
+      <div>
+        <h3>Konstruktion · 64er-Raster</h3>
+        <p class="klein"><b>Quadrat</b> 64 × 64, Radius 16, wie alle zerokool-Marken.<br>
+        <b>Ordner aussen</b> Linie 4, Paper, Ecken 4, Reiter links.<br>
+        <b>Ordner innen</b> Fläche in Bernstein, gleiche Form, halbe Grösse.<br>
+        <b>Bild</b> Berglinie 2.2 in Night, aus dem inneren Ordner ausgespart.<br>
+        <b>Favicon</b> Linie 6, ohne Berglinie: unter 32 px wäre sie nur Rauschen.</p>
+      </div>
+    </div>
+    <div class="masse">
+      <div><b>16 px</b><span class="leise klein">Mindestgrösse der Marke (Favicon-Version)</span></div>
+      <div><b>96 px</b><span class="leise klein">Mindestbreite Logo mit Wortmarke</span></div>
+      <div><b>¼</b><span class="leise klein">Schutzzone rundum = ¼ der Markenhöhe</span></div>
+      <div><b>1×</b><span class="leise klein">Eine Marke pro Fläche, nie zweimal</span></div>
+    </div>
+    <h3 style="margin-top:40px">Nicht so</h3>
+    <div class="verbote">
+      <div class="verbot"><div class="flaeche"><img src="assets/mark.svg" alt="" style="transform:rotate(-14deg)"></div><p class="klein"><span class="x">✕</span> drehen oder kippen</p></div>
+      <div class="verbot"><div class="flaeche"><img src="assets/mark.svg" alt="" style="filter:hue-rotate(160deg)"></div><p class="klein"><span class="x">✕</span> Bernstein umfärben</p></div>
+      <div class="verbot"><div class="flaeche"><img src="assets/mark.svg" alt="" style="width:96px;height:48px"></div><p class="klein"><span class="x">✕</span> verzerren</p></div>
+      <div class="verbot"><div class="flaeche" style="font:700 26px Georgia,serif">PictScher</div><p class="klein"><span class="x">✕</span> Grossbuchstaben, andere Schrift</p></div>
+    </div>
+
+    <h3 style="margin-top:56px">Entwürfe zur Wahl</h3>
+    <p class="leise klein" style="max-width:62ch">E ist vorläufig gesetzt (Ordner im Ordner, wie in Q33 gewünscht: A + C). Wenn ein anderer Entwurf gewinnt, werden alle Dateien oben daraus neu erzeugt.</p>
+    <div class="raster r5" style="margin-top:16px">
+      <div class="karte entwurf"><img src="assets/entwuerfe/a-ordner-foto.svg" alt="Entwurf A"><div class="klein-reihe"><img src="assets/entwuerfe/a-ordner-foto.svg" alt=""><img src="assets/entwuerfe/a-ordner-foto.svg" alt=""></div><b>A</b> · Ordner-Foto<p class="leise klein">Klar, aber nah am Standard-Symbol.</p></div>
+      <div class="karte entwurf"><img src="assets/entwuerfe/b-verschachtelt.svg" alt="Entwurf B"><div class="klein-reihe"><img src="assets/entwuerfe/b-verschachtelt.svg" alt=""><img src="assets/entwuerfe/b-verschachtelt.svg" alt=""></div><b>B</b> · Verschachtelt<p class="leise klein">Abstrakt, liest sich eher als Gerät.</p></div>
+      <div class="karte entwurf"><img src="assets/entwuerfe/c-reiter-rahmen.svg" alt="Entwurf C"><div class="klein-reihe"><img src="assets/entwuerfe/c-reiter-rahmen.svg" alt=""><img src="assets/entwuerfe/c-reiter-rahmen.svg" alt=""></div><b>C</b> · Reiter als Rahmen<p class="leise klein">Eigen, Bernstein nur im Reiter.</p></div>
+      <div class="karte entwurf"><img src="assets/entwuerfe/d-kombi.svg" alt="Entwurf D"><div class="klein-reihe"><img src="assets/entwuerfe/d-kombi.svg" alt=""><img src="assets/entwuerfe/d-kombi.svg" alt=""></div><b>D</b> · Ordner mit Bild<p class="leise klein">Ruhig, Bild als Fläche.</p></div>
+      <div class="karte entwurf gewaehlt"><span class="marker">gesetzt</span><img src="assets/entwuerfe/e-ordner-im-ordner.svg" alt="Entwurf E"><div class="klein-reihe"><img src="assets/entwuerfe/e-ordner-im-ordner.svg" alt=""><img src="assets/favicon.svg" alt=""></div><b>E</b> · Ordner im Ordner<p class="leise klein">Die Idee in einem Zeichen.</p></div>
+    </div>
+  </div></section>
+
+  <!-- 03 Farben -->
+  <section id="farben"><div class="wrap">
+    <p class="label">03 // farben</p>
+    <h2>Night, Paper, Bernstein</h2>
+    <p class="einleitung">Die Oberfläche hält sich zurück, damit die Fotos leuchten. Bernstein ist das einzige Signal: Hauptaktion, Auswahl, aktiver Ordner, Fokus. Warm wie das Rotlicht in der Dunkelkammer.</p>
+    <div class="raster r4">
+      <div class="farbe"><div class="feld" style="background:#0B0D10;color:#F2F3EF">Aa</div><div class="info"><h3>Night</h3><code>#0B0D10 · rgb 11 13 16</code><p class="klein leise">Marke, Text, Dunkelmodus.</p></div></div>
+      <div class="farbe"><div class="feld" style="background:#F2F3EF;color:#0B0D10">Aa</div><div class="info"><h3>Paper</h3><code>#F2F3EF · rgb 242 243 239</code><p class="klein leise">Hintergrund hell, Ordner in der Marke.</p></div></div>
+      <div class="farbe"><div class="feld" style="background:#FF8A3D;color:#0B0D10">Aa</div><div class="info"><h3>Bernstein</h3><code>#FF8A3D · rgb 255 138 61</code><p class="klein leise">Signal auf dunklem Grund. Nie als Text auf Paper.</p></div></div>
+      <div class="farbe"><div class="feld" style="background:#B4500F;color:#FFFFFF">Aa</div><div class="info"><h3>Tiefbernstein</h3><code>#B4500F · rgb 180 80 15</code><p class="klein leise">Bernstein auf hellem Grund: Buttons, Links, Fokus. 6.5 : 1 auf Paper.</p></div></div>
+    </div>
+    <div class="anteil" aria-label="Anteile: Night und Paper je etwa 46 Prozent, Bernstein 8 Prozent">
+      <div style="flex:46;background:#0B0D10"></div><div style="flex:46;background:#F2F3EF"></div><div style="flex:8;background:#FF8A3D"></div>
+    </div>
+    <p class="bildunterschrift">Verhältnis etwa 46 · 46 · 8. Die Fotos bringen die Farbe.</p>
+
+    <h3 style="margin-top:40px">Graphit für die Oberfläche</h3>
+    <div class="skala">
+      <div style="background:#0B0D10;color:#8E97A3">950</div><div style="background:#121519;color:#8E97A3">900</div><div style="background:#1F2329;color:#8E97A3">800</div>
+      <div style="background:#2A2F36;color:#B9BFC7">700</div><div style="background:#5B636E;color:#F2F3EF">500</div><div style="background:#8E97A3;color:#0B0D10">400</div>
+      <div style="background:#B9BFC7;color:#0B0D10">300</div><div style="background:#DCDFD9;color:#0B0D10">200</div><div style="background:#E9EBE6;color:#0B0D10">100</div><div style="background:#F7F8F5;color:#0B0D10">50</div>
+    </div>
+
+    <h3 style="margin-top:40px">Zustände</h3>
+    <p class="klein leise" style="max-width:62ch">Nur für echte Zustände, nie als Schmuck. Bernstein zeigt keinen Zustand an, auch nicht „läuft“: dafür pulsiert der Punkt.</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:12px">
+      <span class="status">gesichert · 1'284 fotos</span>
+      <span class="status laeuft">sichert · 12 von 40</span>
+      <span class="status err">nicht erreichbar · nas offline</span>
+    </div>
+    <p class="klein leise" style="margin-top:16px">Vollbild-Fotos stehen immer auf reinem Schwarz <code class="mono">#000000</code>, egal ob hell oder dunkel.</p>
+  </div></section>
+
+  <!-- 04 Schrift -->
+  <section id="schrift"><div class="wrap">
+    <p class="label">04 // schrift</p>
+    <h2>Geist und Geist Mono</h2>
+    <p class="einleitung">Dieselbe Familie wie zerokool.ch, frei verfügbar (SIL Open Font License). Mono steht für alles, was aus dem Dateisystem kommt: Pfade, Dateinamen, Zahlen aus den Fotodaten.</p>
+    <div class="schriftprobe"><div class="was">Geist Bold 700<br>Titel, −4 % Laufweite</div><div style="font:700 44px/1.1 var(--pz-font);letter-spacing:-.04em">Ferien im Tessin</div></div>
+    <div class="schriftprobe"><div class="was">Geist SemiBold 600<br>Wortmarke, Ordnernamen</div><div style="font:600 28px var(--pz-font);letter-spacing:-.02em">pictscher · Familie · 2026</div></div>
+    <div class="schriftprobe"><div class="was">Geist Regular 400<br>Fliesstext, 15–19 px</div><div style="font-size:19px">Alle Fotos vom Handy landen dort, wo du sie haben willst. In echten Ordnern.</div></div>
+    <div class="schriftprobe"><div class="was">Geist Mono 500<br>Pfade, Dateien, Metadaten</div><div class="mono" style="font-size:17px">IMG_4821.heic · 12.08.2026 14:32 · f/1.8 · 4032 × 3024</div></div>
+  </div></section>
+
+  <!-- 05 Bausteine -->
+  <section id="bausteine"><div class="wrap">
+    <p class="label">05 // bausteine</p>
+    <h2>Wie Pictscher aussieht</h2>
+    <p class="einleitung">Ordner zuerst. Links die Ordner-Leiste wie im Explorer, oben der Pfad, darunter Unterordner als Karten und die Fotos als ruhiges Raster. Eckig genug, dass das Foto zählt.</p>
+
+    <div class="ui" role="img" aria-label="Beispiel der Pictscher-Oberfläche mit Ordner-Leiste, Pfad, Unterordnern und Fotoraster">
+      <div class="leiste">
+        <div class="titel">Bibliothek</div>
+        <a href="#bausteine"><svg class="ordnersymbol" viewBox="0 0 16 13"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1H6l1.5 1.6h6A1.5 1.5 0 0 1 15 4.1v6.4A1.5 1.5 0 0 1 13.5 12h-11A1.5 1.5 0 0 1 1 10.5z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Benutzer</a>
+        <a href="#bausteine"><svg class="ordnersymbol" viewBox="0 0 16 13"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1H6l1.5 1.6h6A1.5 1.5 0 0 1 15 4.1v6.4A1.5 1.5 0 0 1 13.5 12h-11A1.5 1.5 0 0 1 1 10.5z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Familie</a>
+        <a href="#bausteine" class="ein"><svg class="ordnersymbol" viewBox="0 0 16 13"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1H6l1.5 1.6h6A1.5 1.5 0 0 1 15 4.1v6.4A1.5 1.5 0 0 1 13.5 12h-11A1.5 1.5 0 0 1 1 10.5z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Ferien</a>
+        <a href="#bausteine" class="ein2 aktiv"><svg class="ordnersymbol" viewBox="0 0 16 13"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1H6l1.5 1.6h6A1.5 1.5 0 0 1 15 4.1v6.4A1.5 1.5 0 0 1 13.5 12h-11A1.5 1.5 0 0 1 1 10.5z" fill="currentColor"/></svg>2026-tessin</a>
+        <a href="#bausteine" class="ein2"><svg class="ordnersymbol" viewBox="0 0 16 13"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1H6l1.5 1.6h6A1.5 1.5 0 0 1 15 4.1v6.4A1.5 1.5 0 0 1 13.5 12h-11A1.5 1.5 0 0 1 1 10.5z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>2025-ostsee</a>
+        <a href="#bausteine" class="ein"><svg class="ordnersymbol" viewBox="0 0 16 13"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1H6l1.5 1.6h6A1.5 1.5 0 0 1 15 4.1v6.4A1.5 1.5 0 0 1 13.5 12h-11A1.5 1.5 0 0 1 1 10.5z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Geburtstage</a>
+        <div class="titel" style="margin-top:12px">Entdecken</div>
+        <a href="#bausteine">◷ Zeitleiste</a><a href="#bausteine">☺ Personen</a><a href="#bausteine">⌖ Karte</a>
+      </div>
+      <div class="haupt">
+        <div class="oben">
+          <div class="pfad">familie<b>/</b>ferien<b>/</b><span>2026-tessin</span></div>
+          <button class="knopf" type="button">＋ Ordner</button>
+          <button class="knopf haupt-aktion" type="button">↑ Hochladen</button>
+        </div>
+        <div class="ordner-reihe">
+          <a class="ordnerkarte" href="#bausteine"><div class="stapel"><i class="f3"></i><i class="f8"></i><i class="f2"></i></div><b>Lago Maggiore</b><small>214 fotos · 6 videos</small></a>
+          <a class="ordnerkarte" href="#bausteine"><div class="stapel"><i class="f5"></i><i class="f7"></i><i class="f1"></i></div><b>Verzasca</b><small>88 fotos</small></a>
+          <a class="ordnerkarte" href="#bausteine"><div class="stapel"><i class="f6"></i><i class="f4"></i><i class="f9"></i></div><b>Abende</b><small>41 fotos</small></a>
+        </div>
+        <p class="tag">Sa, 12. Juli 2026 · 12 fotos</p>
+        <div class="fotoraster">
+          <div class="foto f1"></div><div class="foto f2 sel"></div><div class="foto f3 sel"></div><div class="foto f7"></div><div class="foto f5"></div>
+          <div class="foto f8"></div><div class="foto f4"></div><div class="foto f6"></div><div class="foto f9"></div><div class="foto f2"></div><div class="foto f3"></div><div class="foto f1"></div>
+        </div>
+      </div>
+    </div>
+    <p class="bildunterschrift">Skizze. Die Verläufe stehen für echte Fotos.</p>
+
+    <div class="raster r3" style="margin-top:32px">
+      <div class="karte"><p class="label">pfad</p><h3>Der Pfad ist das Logo im Kleinen</h3><p class="klein">Ordner werden in Geist Mono geschrieben, die Trenner in Bernstein. So sieht man immer, wo man ist, wie im Dateisystem.</p></div>
+      <div class="karte"><p class="label">ordnerkarte</p><h3>Drei Fotos als Stapel</h3><p class="klein">Ein Ordner zeigt seine neuesten drei Fotos leicht versetzt. Darunter Name und Anzahl, nichts weiter.</p></div>
+      <div class="karte"><p class="label">auswahl</p><h3>Bernstein heisst: gewählt</h3><p class="klein">Ausgewählte Fotos bekommen einen Rahmen und einen Haken in Bernstein. Sonst bleibt das Raster farblos.</p></div>
+    </div>
+  </div></section>
+
+  <!-- 06 App-Icon -->
+  <section id="app-icon"><div class="wrap">
+    <p class="label">06 // app-icon</p>
+    <h2>Auf dem Handy</h2>
+    <p class="einleitung">Android schneidet App-Icons je nach Hersteller rund, eckig oder als Tropfen zu. Darum besteht das Icon aus zwei Ebenen: Hintergrund in Night, Vordergrund mit der Marke, die immer im sicheren Kreis von 66 dp bleibt. Dazu eine einfarbige Version für Themen-Icons (Android 13+, auch Nothing OS).</p>
+    <div class="icon-reihe">
+      <figure><img class="maske-kreis" src="assets/app-icon/app-icon.svg" alt="App-Icon rund"><figcaption class="bildunterschrift">rund</figcaption></figure>
+      <figure><img class="maske-squircle" src="assets/app-icon/app-icon.svg" alt="App-Icon Squircle"><figcaption class="bildunterschrift">squircle</figcaption></figure>
+      <figure><img class="maske-tropfen" src="assets/app-icon/app-icon.svg" alt="App-Icon Tropfen"><figcaption class="bildunterschrift">tropfen</figcaption></figure>
+      <figure><div class="themed"><img src="assets/app-icon/monochrom.svg" alt="Themen-Icon"></div><figcaption class="bildunterschrift">themen-icon</figcaption></figure>
+      <figure><div class="ebene" style="background:#0B0D10"><img src="assets/app-icon/vordergrund.svg" alt="Vordergrund-Ebene"><div class="zone"></div></div><figcaption class="bildunterschrift">sichere zone · 66 dp</figcaption></figure>
+    </div>
+  </div></section>
+
+  <!-- 07 Sprache -->
+  <section id="sprache"><div class="wrap">
+    <p class="label">07 // sprache</p>
+    <h2>Wie Pictscher spricht</h2>
+    <p class="einleitung">Wie ein guter Freund, der sich mit Technik auskennt: per du, kurz, konkret und ehrlich. Zahlen statt Adjektive. Auf Deutsch in Schweizer Schreibweise (ss statt ß, 1'284 statt 1.284).</p>
+    <div class="raster r2">
+      <div class="karte so"><h3>✓ so</h3><ul>
+        <li>„Gesichert. 1'284 Fotos, zuletzt vor 3 Minuten.“</li>
+        <li>„Neuer Ordner in familie/ferien“</li>
+        <li>„NAS nicht erreichbar. Bist du im Heimnetz oder in Tailscale?“</li>
+        <li>„Verschoben. Gesichter und Favoriten bleiben erhalten.“</li>
+      </ul></div>
+      <div class="karte nicht"><h3>✕ nicht so</h3><ul>
+        <li>„Ihre Erinnerungen sind jetzt magisch geschützt! 🎉“</li>
+        <li>„KI-gestützte revolutionäre Fotoplattform“</li>
+        <li>„Ein unerwarteter Fehler ist aufgetreten.“ (ohne was, ohne wieso)</li>
+        <li>Ausrufezeichen, Emojis in Meldungen, erfundene Zahlen</li>
+      </ul></div>
+    </div>
+    <h3 style="margin-top:40px">Screenshots</h3>
+    <p class="klein" style="max-width:62ch">Für Website, GitHub und App-Store: echte, frei lizenzierte Beispielfotos (keine Familienfotos), Dunkelmodus zuerst, schlichter Gerätrahmen oder gar keiner. Zahlen in Screenshots müssen stimmen, also aus einer echten Test-Bibliothek kommen.</p>
+  </div></section>
+
+  <!-- 08 Dateien -->
+  <section id="dateien"><div class="wrap">
+    <p class="label">08 // dateien</p>
+    <h2>Dateien</h2>
+    <p class="einleitung">Alle Logos als SVG. Die Wortmarke nutzt Geist; ist die Schrift nicht installiert, erscheint eine ähnliche.</p>
+    <div class="raster r3">
+      <a class="datei" href="assets/logo.svg" download><span class="vorschau"><img src="assets/logo.svg" alt=""></span><span><b>logo.svg</b><span class="leise klein">Positiv, für helle Flächen</span></span></a>
+      <a class="datei" href="assets/logo-negativ.svg" download><span class="vorschau" style="background:#0B0D10"><img src="assets/logo-negativ.svg" alt=""></span><span><b>logo-negativ.svg</b><span class="leise klein">Negativ, für dunkle Flächen</span></span></a>
+      <a class="datei" href="assets/mark.svg" download><span class="vorschau"><img src="assets/mark.svg" alt=""></span><span><b>mark.svg</b><span class="leise klein">Nur die Marke</span></span></a>
+      <a class="datei" href="assets/favicon.svg" download><span class="vorschau"><img src="assets/favicon.svg" alt=""></span><span><b>favicon.svg</b><span class="leise klein">Dickere Linien für 16–32 px</span></span></a>
+      <a class="datei" href="assets/glyph.svg" download><span class="vorschau"><img src="assets/glyph.svg" alt=""></span><span><b>glyph.svg</b><span class="leise klein">Marke ohne Quadrat, für die Oberfläche</span></span></a>
+      <a class="datei" href="assets/app-icon/vordergrund.svg" download><span class="vorschau" style="background:#0B0D10"><img src="assets/app-icon/vordergrund.svg" alt=""></span><span><b>app-icon/</b><span class="leise klein">Vordergrund, Hintergrund, monochrom</span></span></a>
+      <a class="datei" href="tokens.css" download><span class="vorschau mono">{ }</span><span><b>tokens.css</b><span class="leise klein">Farben, Schrift, Abstände fürs Web</span></span></a>
+      <a class="datei" href="tokens.json" download><span class="vorschau mono">{ }</span><span><b>tokens.json</b><span class="leise klein">Dieselben Werte für die App</span></span></a>
+    </div>
+  </div></section>
+</main>
+
+<footer><div class="wrap"><span>pictscher · brandbook v0.1</span><span>ein projekt von <a href="https://zerokool.ch">zerokool.ch</a> · AGPL-3.0</span></div></footer>
+
+<script>
+  // Hell/Dunkel: auto → dunkel → hell
+  const knopf = document.getElementById('thema');
+  const stufen = ['auto', 'dunkel', 'hell'];
+  let jetzt = localStorage.getItem('pz-thema') || 'auto';
+  function setze(t) {
+    jetzt = t;
+    if (t === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', t);
+    knopf.textContent = (t === 'auto' ? '◐ ' : t === 'dunkel' ? '● ' : '○ ') + t;
+    localStorage.setItem('pz-thema', t);
+  }
+  knopf.addEventListener('click', () => setze(stufen[(stufen.indexOf(jetzt) + 1) % stufen.length]));
+  setze(jetzt);
+</script>
+</body>
+</html>
