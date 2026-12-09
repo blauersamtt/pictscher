@@ -1,0 +1,428 @@
+// Ordner ansehen und verwalten: Bereiche, Unterordner, Fotoraster, Auswahl, Hochladen.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../api.dart';
+import '../modelle.dart';
+import '../ui.dart';
+import 'betrachter.dart';
+import 'ordner_wahl.dart';
+
+/// Einstieg: Meine Fotos, Familie, eingebundene und geteilte Ordner.
+class BereicheSeite extends StatefulWidget {
+  const BereicheSeite({super.key});
+
+  @override
+  State<BereicheSeite> createState() => _BereicheSeiteState();
+}
+
+class _BereicheSeiteState extends State<BereicheSeite> {
+  Future<List<Bereich>>? _laden;
+
+  Future<List<Bereich>> _holen() async {
+    final api = apiVon(context);
+    if (api.basis == null && await api.verbindungFinden() == null) {
+      throw ApiFehler('Pictscher ist gerade nicht erreichbar. Bist du im Heimnetz oder mit Tailscale verbunden?');
+    }
+    return api.bereiche();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _laden ??= _holen();
+  }
+
+  static const _symbole = {
+    'eigen': Icons.person_outline,
+    'familie': Icons.family_restroom_outlined,
+    'extern': Icons.inventory_2_outlined,
+    'geteilt': Icons.folder_shared_outlined,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ordner')),
+      body: FutureBuilder<List<Bereich>>(
+        future: _laden,
+        builder: (context, s) {
+          if (s.hasError) {
+            return FehlerHinweis(meldung: '${s.error}', nochmal: () => setState(() => _laden = _holen()));
+          }
+          if (!s.hasData) return const Center(child: CircularProgressIndicator());
+          final bereiche = s.data!;
+          return RefreshIndicator(
+            onRefresh: () async {
+              final neu = _holen();
+              setState(() => _laden = neu);
+              await neu;
+            },
+            child: ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: bereiche.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, i) {
+                final b = bereiche[i];
+                return Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    leading: Icon(_symbole[b.art] ?? Icons.folder_outlined),
+                    title: Text(b.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Text(switch (b.art) {
+                      'eigen' => 'Nur für dich',
+                      'familie' => 'Für alle im Haushalt',
+                      'extern' => b.stufe >= bearbeiten ? 'Eingebundener Ordner' : 'Eingebundener Ordner, nur ansehen',
+                      _ => b.von == null ? 'Mit dir geteilt' : 'Von ${b.von} geteilt',
+                    }),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                        context, MaterialPageRoute(builder: (_) => OrdnerSeite(id: b.ordnerId, name: b.name))),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class OrdnerSeite extends StatefulWidget {
+  const OrdnerSeite({super.key, required this.id, required this.name});
+  final String id, name;
+
+  @override
+  State<OrdnerSeite> createState() => _OrdnerSeiteState();
+}
+
+class _OrdnerSeiteState extends State<OrdnerSeite> {
+  OrdnerInhalt? _inhalt;
+  String? _fehler;
+  Timer? _abfrage;
+  final Set<String> _auswahl = {};
+  int _spalten = 4;
+  String? _hochladeText;
+
+  bool get _waehlen => _auswahl.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _spalten = p.getInt('spalten') ?? 4);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _laden());
+  }
+
+  @override
+  void dispose() {
+    _abfrage?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _laden() async {
+    try {
+      final i = await apiVon(context).ordner(widget.id);
+      if (!mounted) return;
+      setState(() {
+        _inhalt = i;
+        _fehler = null;
+        _auswahl.removeWhere((id) => !i.medien.any((m) => m.id == id));
+      });
+      // Vorschaubilder werden noch erzeugt: alle paar Sekunden nachschauen
+      _abfrage?.cancel();
+      if (i.vorschauenOffen) _abfrage = Timer(const Duration(seconds: 4), _laden);
+    } on ApiFehler catch (f) {
+      if (mounted) setState(() => _fehler = f.meldung);
+    }
+  }
+
+  Future<void> _spaltenAendern(int delta) async {
+    final neu = (_spalten + delta).clamp(2, 7);
+    setState(() => _spalten = neu);
+    (await SharedPreferences.getInstance()).setInt('spalten', neu);
+  }
+
+  Future<void> _neuerOrdner() async {
+    final name = await nameAbfragen(context, titel: 'Neuer Ordner', knopf: 'Anlegen');
+    if (name == null || name.isEmpty || !mounted) return;
+    if (await versuchen(context, () => apiVon(context).ordnerAnlegen(widget.id, name))) _laden();
+  }
+
+  Future<void> _umbenennen() async {
+    final name = await nameAbfragen(context, titel: 'Ordner umbenennen', start: _inhalt?.name ?? widget.name, knopf: 'Umbenennen');
+    if (name == null || name.isEmpty || !mounted) return;
+    if (await versuchen(context, () => apiVon(context).ordnerUmbenennen(widget.id, name))) _laden();
+  }
+
+  Future<void> _ordnerVerschieben() async {
+    final ziel = await ordnerWaehlen(context, titel: 'Verschieben nach …', ohne: widget.id);
+    if (ziel == null || !mounted) return;
+    if (await versuchen(context, () => apiVon(context).ordnerVerschieben(widget.id, ziel.id))) {
+      if (mounted) {
+        melden(context, 'Verschoben nach ${ziel.name}.');
+        Navigator.pop(context, true);
+      }
+    }
+  }
+
+  Future<void> _ordnerLoeschen() async {
+    final ok = await bestaetigen(context,
+        titel: 'Ordner löschen?',
+        text: '«${_inhalt?.name}» kommt mit allem Inhalt in den Papierkorb. Dort lässt er sich 30 Tage lang wiederherstellen.',
+        knopf: 'In den Papierkorb');
+    if (!ok || !mounted) return;
+    if (await versuchen(context, () => apiVon(context).ordnerLoeschen(widget.id))) {
+      if (mounted) Navigator.pop(context, true);
+    }
+  }
+
+  Future<void> _auswahlLoeschen() async {
+    final n = _auswahl.length;
+    final ok = await bestaetigen(context,
+        titel: n == 1 ? 'Foto löschen?' : '$n Fotos löschen?',
+        text: 'Sie kommen in den Papierkorb und lassen sich dort wiederherstellen.',
+        knopf: 'In den Papierkorb');
+    if (!ok || !mounted) return;
+    if (await versuchen(context, () => apiVon(context).medienLoeschen(_auswahl.toList()))) {
+      setState(_auswahl.clear);
+      _laden();
+    }
+  }
+
+  Future<void> _auswahlVerschieben() async {
+    final ziel = await ordnerWaehlen(context, titel: 'Verschieben nach …');
+    if (ziel == null || !mounted) return;
+    if (await versuchen(context, () => apiVon(context).medienVerschieben(_auswahl.toList(), ziel.id))) {
+      if (mounted) melden(context, 'Verschoben nach ${ziel.name}.');
+      setState(_auswahl.clear);
+      _laden();
+    }
+  }
+
+  /// Fotos und Videos vom Handy in diesen Ordner hochladen.
+  Future<void> _hochladen() async {
+    final dateien = await ImagePicker().pickMultipleMedia(requestFullMetadata: true);
+    if (dateien.isEmpty || !mounted) return;
+    final api = apiVon(context);
+    var neu = 0, doppelt = 0, fehler = 0;
+    for (var i = 0; i < dateien.length; i++) {
+      setState(() => _hochladeText = 'Lade hoch: ${i + 1} von ${dateien.length}');
+      try {
+        final r = await api.hochladen(widget.id, File(dateien[i].path), dateien[i].name);
+        if (r.status == 'neu') neu++;
+        if (r.status == 'doppelt') doppelt++;
+        if (r.status == 'uebersprungen') fehler++;
+      } catch (_) {
+        fehler++;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _hochladeText = null);
+    melden(context, [
+      if (neu > 0) '$neu hochgeladen',
+      if (doppelt > 0) '$doppelt waren schon da',
+      if (fehler > 0) '$fehler nicht möglich',
+    ].join(', '));
+    _laden();
+  }
+
+  void _oeffnen(Medium m) {
+    final medien = _inhalt!.medien;
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
+      builder: (_) => Betrachter(medien: medien, start: medien.indexOf(m)),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i = _inhalt;
+    final t = Theme.of(context);
+    return PopScope(
+      canPop: !_waehlen,
+      onPopInvokedWithResult: (gepoppt, _) {
+        if (!gepoppt) setState(_auswahl.clear);
+      },
+      child: Scaffold(
+        appBar: _waehlen
+            ? AppBar(
+                leading: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(_auswahl.clear)),
+                title: Text('${_auswahl.length} gewählt'),
+                actions: [
+                  if (i?.darfBearbeiten ?? false) ...[
+                    IconButton(tooltip: 'Verschieben', icon: const Icon(Icons.drive_file_move_outline), onPressed: _auswahlVerschieben),
+                    IconButton(tooltip: 'Löschen', icon: const Icon(Icons.delete_outline), onPressed: _auswahlLoeschen),
+                  ],
+                ],
+              )
+            : AppBar(
+                title: Text(i?.name ?? widget.name),
+                actions: [
+                  if (i?.darfHochladen ?? false)
+                    IconButton(tooltip: 'Neuer Ordner', icon: const Icon(Icons.create_new_folder_outlined), onPressed: _neuerOrdner),
+                  PopupMenuButton<String>(
+                    onSelected: (w) => switch (w) {
+                      'hochladen' => _hochladen(),
+                      'groesser' => _spaltenAendern(-1),
+                      'kleiner' => _spaltenAendern(1),
+                      'umbenennen' => _umbenennen(),
+                      'verschieben' => _ordnerVerschieben(),
+                      'loeschen' => _ordnerLoeschen(),
+                      _ => null,
+                    },
+                    itemBuilder: (_) => [
+                      if (i?.darfHochladen ?? false)
+                        const PopupMenuItem(value: 'hochladen', child: Text('Vom Handy hochladen')),
+                      const PopupMenuItem(value: 'groesser', child: Text('Grössere Bilder')),
+                      const PopupMenuItem(value: 'kleiner', child: Text('Kleinere Bilder')),
+                      if ((i?.darfBearbeiten ?? false) && !(i?.istWurzel ?? true)) ...[
+                        const PopupMenuItem(value: 'umbenennen', child: Text('Umbenennen')),
+                        const PopupMenuItem(value: 'verschieben', child: Text('Verschieben')),
+                        const PopupMenuItem(value: 'loeschen', child: Text('In den Papierkorb')),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+        body: _fehler != null && i == null
+            ? FehlerHinweis(meldung: _fehler!, nochmal: _laden)
+            : i == null
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: _laden,
+                    child: CustomScrollView(slivers: [
+                      if (_hochladeText != null)
+                        SliverToBoxAdapter(
+                          child: Column(children: [
+                            const LinearProgressIndicator(),
+                            Padding(padding: const EdgeInsets.all(8), child: Text(_hochladeText!)),
+                          ]),
+                        ),
+                      if (i.brotkrumen.length > 1)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                            child: Text(i.brotkrumen.map((b) => b.name).join(' › '),
+                                style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                      if (i.unterordner.isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                          sliver: SliverGrid.builder(
+                            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 220,
+                              mainAxisSpacing: 12,
+                              crossAxisSpacing: 12,
+                              childAspectRatio: 0.92,
+                            ),
+                            itemCount: i.unterordner.length,
+                            itemBuilder: (context, k) => _OrdnerKarte(
+                              ordner: i.unterordner[k],
+                              onTap: () async {
+                                final u = i.unterordner[k];
+                                await Navigator.push(
+                                    context, MaterialPageRoute(builder: (_) => OrdnerSeite(id: u.id, name: u.name)));
+                                _laden();
+                              },
+                            ),
+                          ),
+                        ),
+                      if (i.medien.isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          sliver: SliverGrid.builder(
+                            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: _spalten, mainAxisSpacing: 3, crossAxisSpacing: 3),
+                            itemCount: i.medien.length,
+                            itemBuilder: (context, k) {
+                              final m = i.medien[k];
+                              return FotoKachel(
+                                medium: m,
+                                gewaehlt: _waehlen ? _auswahl.contains(m.id) : null,
+                                onTap: () => _waehlen
+                                    ? setState(() => _auswahl.contains(m.id) ? _auswahl.remove(m.id) : _auswahl.add(m.id))
+                                    : _oeffnen(m),
+                                onLongPress: () => setState(() => _auswahl.add(m.id)),
+                              );
+                            },
+                          ),
+                        ),
+                      if (i.unterordner.isEmpty && i.medien.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(32),
+                              child: Text(
+                                i.darfHochladen
+                                    ? 'Dieser Ordner ist leer. Lege oben einen Unterordner an oder lade Fotos vom Handy hoch.'
+                                    : 'Dieser Ordner ist leer.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: t.colorScheme.onSurfaceVariant),
+                              ),
+                            ),
+                          ),
+                        ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                    ]),
+                  ),
+      ),
+    );
+  }
+}
+
+class _OrdnerKarte extends StatelessWidget {
+  const _OrdnerKarte({required this.ordner, required this.onTap});
+  final Unterordner ordner;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final v = ordner.vorschau;
+    Widget bild(int n) => n < v.length ? ServerBild(id: v[n]) : ColoredBox(color: t.colorScheme.surfaceContainerHigh);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(
+            child: v.isEmpty
+                ? ColoredBox(
+                    color: t.colorScheme.surfaceContainerHigh,
+                    child: Icon(Icons.folder_outlined, size: 40, color: t.colorScheme.onSurfaceVariant),
+                  )
+                : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Expanded(flex: 2, child: bild(0)),
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Expanded(child: bild(1)),
+                        const SizedBox(height: 2),
+                        Expanded(child: bild(2)),
+                      ]),
+                    ),
+                  ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(ordner.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text(ordner.anzahl == 1 ? '1 Datei' : '${ordner.anzahl} Dateien',
+                  style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}

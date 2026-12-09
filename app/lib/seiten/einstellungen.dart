@@ -1,0 +1,82 @@
+// «Mehr»: Konto, Verbindung, Abmelden.
+import 'package:material_ui/material_ui.dart';
+
+import '../backup/dienst.dart';
+import '../main.dart';
+import '../ui.dart';
+
+class EinstellungenSeite extends StatefulWidget {
+  const EinstellungenSeite({super.key});
+
+  @override
+  State<EinstellungenSeite> createState() => _EinstellungenSeiteState();
+}
+
+class _EinstellungenSeiteState extends State<EinstellungenSeite> {
+  bool _prueft = false;
+
+  Future<void> _verbindungPruefen() async {
+    setState(() => _prueft = true);
+    final api = apiVon(context);
+    await api.verbindungFinden();
+    await api.adressenAbgleichen();
+    if (mounted) setState(() => _prueft = false);
+  }
+
+  Future<void> _abmelden() async {
+    final ok = await bestaetigen(context,
+        titel: 'Abmelden?',
+        text: 'Das Backup hält an, bis du dich wieder anmeldest. Deine Fotos auf dem NAS bleiben, wie sie sind.',
+        knopf: 'Abmelden');
+    if (!ok || !mounted) return;
+    final bereich = ApiBereich.von(context);
+    await bereich.api.abmelden();
+    await hintergrundEinrichten(false);
+    bereich.anmeldungGeaendert();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final api = apiVon(context);
+    final b = api.speicher.benutzer;
+    final t = Theme.of(context);
+    final adressen = api.speicher.adressen;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mehr')),
+      body: ListView(children: [
+        if (b != null)
+          ListTile(
+            leading: CircleAvatar(child: Text(b.anzeigename.isEmpty ? '?' : b.anzeigename[0].toUpperCase())),
+            title: Text(b.anzeigename, style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text('@${b.benutzername}${b.istAdmin ? ' · Admin' : ''}'),
+          ),
+        const Divider(),
+        ListTile(
+          leading: Icon(api.basis == null ? Icons.cloud_off_outlined : Icons.lan_outlined),
+          title: Text(api.basis == null ? 'Nicht verbunden' : 'Verbunden'),
+          subtitle: Text(api.basis ?? 'Weder Heimnetz noch Tailscale erreichbar'),
+          trailing: _prueft
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : IconButton(tooltip: 'Neu verbinden', icon: const Icon(Icons.refresh), onPressed: _verbindungPruefen),
+        ),
+        if (adressen.length > 1)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(72, 0, 16, 8),
+            child: Text('Bekannte Adressen:\n${adressen.join('\n')}',
+                style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+          ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.logout),
+          title: const Text('Abmelden'),
+          onTap: _abmelden,
+        ),
+        const SizedBox(height: 24),
+        Center(
+          child: Text('Pictscher · ein zerokool-Projekt',
+              style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+        ),
+      ]),
+    );
+  }
+}
