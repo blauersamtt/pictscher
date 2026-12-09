@@ -20,6 +20,7 @@
 	let auswahl: string[] = $state([]);
 	let auswaehlen = $state(false);
 	let offen = $state<number | null>(null);
+	let dia: number | null = $state(null);
 
 	let neuOffen = $state(false);
 	let neuName = $state('');
@@ -252,6 +253,7 @@
 				<h1>{o.name}</h1>
 				{#if o.nurLesen}<span class="marke-pille">nur ansehen</span>{/if}
 				<div class="werkzeuge">
+					{#if daten.medien.length}<button class="knopf" onclick={() => (dia = 0)} title="Diashow"><Symbol name="diashow" groesse={18} /><span class="text">Diashow</span></button>{/if}
 					{#if darfHochladen}
 						<button class="knopf" onclick={() => (neuOffen = true)}><Symbol name="ordnerPlus" groesse={18} /><span class="text">Neuer Ordner</span></button>
 						<button class="knopf haupt" onclick={() => dateiEingabe?.click()}><Symbol name="hochladen" groesse={18} /><span class="text">Hochladen</span></button>
@@ -421,7 +423,7 @@
 />
 
 {#if daten}
-	<Betrachter medien={daten.medien} bind:index={offen} darfLoeschen={darfBearbeiten} />
+	<Betrachter medien={daten.medien} bind:index={offen} darfLoeschen={darfBearbeiten} bind:diashowAb={dia} />
 {/if}
 
 <Dialog bind:offen={neuOffen} titel="Neuer Ordner">

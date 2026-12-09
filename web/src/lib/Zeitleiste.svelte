@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Symbol from './Symbol.svelte';
 	import { untrack } from 'svelte';
 	import { get } from './api';
 	import Betrachter from './Betrachter.svelte';
@@ -14,6 +15,7 @@
 	let mehr = $state(true);
 	let laedt = $state(false);
 	let offen: number | null = $state(null);
+	let dia: number | null = $state(null);
 	let ende: HTMLDivElement | undefined = $state();
 
 	const gruppen = $derived.by(() => {
@@ -77,6 +79,7 @@
 	<header>
 		<h1>{favoriten ? 'Favoriten' : 'Zeitleiste'}</h1>
 		<p class="leise">{medien.length ? anzahl(medien.length, 'Foto', 'Fotos') + (mehr ? '+' : '') : ''}</p>
+		{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title="Diashow"><Symbol name="diashow" groesse={18} /><span class="text">Diashow</span></button>{/if}
 	</header>
 
 	{#each gruppen as g (g.schluessel)}
@@ -95,9 +98,13 @@
 	<div bind:this={ende} class="ende">{laedt ? 'Lädt …' : ''}</div>
 </main>
 
-<Betrachter {medien} bind:index={offen} />
+<Betrachter {medien} bind:index={offen} bind:diashowAb={dia} />
 
 <style>
+	header > .knopf {
+		margin-left: auto;
+		align-self: center;
+	}
 	main {
 		padding: 28px 32px 80px;
 	}

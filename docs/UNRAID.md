@@ -54,6 +54,7 @@ Oder die Vorlage [`docker/unraid/pictscher.xml`](../docker/unraid/pictscher.xml)
 | Path `/extern` | `/mnt/user/Images` (**Read Only**): bestehende Fotos zum Einbinden |
 | Variable `PZ_DATENBANK_URL` | `postgres://pictscher:PASSWORT@192.168.1.10:5433/pictscher` |
 | Variable `TZ` | `Europe/Zurich` |
+| Device `/dev/dri` | `/dev/dri`: Videos über die Grafikeinheit (Intel QuickSync) statt den Prozessor |
 
 Danach `http://192.168.1.10:3210` öffnen: Der Assistent führt durch die Einrichtung.
 
@@ -93,6 +94,16 @@ In Pictscher: **Einstellungen → Ordner auf dem NAS → Ordner einbinden**.
 | Windows: „Sie benötigen Berechtigungen“ beim Kopieren in einen Pictscher-Ordner | Ab Version 0.1.0 legt Pictscher Ordner für die Gruppe `users` beschreibbar an. Ältere Ordner einmalig freigeben: `chmod -R u+rwX,g+rwX /mnt/user/Images/Pictscher` |
 | Image lässt sich nicht laden (`denied`, `unauthorized`) | Solange das Repository privat ist: `docker login ghcr.io -u <GitHub-Name>` mit einem Token (`read:packages`). Nach einem Unraid-Neustart wiederholen. |
 | Neue Fotos auf einem Netzlaufwerk erscheinen nicht | Variable `PZ_UEBERWACHUNG=abfragen` setzen. Unabhängig davon prüft Pictscher jede Nacht um 3 Uhr alles. |
+
+## Wenig Last, kühles NAS
+
+Beim ersten Einlesen rechnet Pictscher Vorschaubilder, wandelt Videos um und erkennt (mit KI) Gesichter. Damit das NAS dabei nicht heiss läuft:
+
+1. **Grafikeinheit für Videos**: Beim Pictscher-Container **Add another Path, Port, Variable, Label or Device** → *Config Type* **Device**, *Value* `/dev/dri`. Pictscher wandelt Videos dann mit Intel QuickSync um statt mit dem Prozessor (iPhone-Videos sind sonst die grösste Last). Unter Einstellungen → Hintergrundarbeit steht, ob es klappt. Meldet Pictscher „gestört“: im Unraid-Terminal `chmod 666 /dev/dri/renderD128` (oder das Plugin *Intel GPU TOP* installieren).
+2. **Arbeitstempo**: Einstellungen → Hintergrundarbeit. *Sanft* (Standard) rechnet tagsüber nur ein Bild gleichzeitig und macht Pausen, nachts (1–7 Uhr) geht es zügiger. *Volle Leistung* nur fürs erste Einlesen, wenn Wärme egal ist.
+3. **KI nur nachts**: Einstellungen → KI → „Sparmodus: nur nachts rechnen“.
+
+Ist alles eingelesen, arbeitet Pictscher nur noch, wenn neue Fotos dazukommen.
 
 ## Aktualisieren
 

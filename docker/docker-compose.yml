@@ -25,6 +25,12 @@ services:
       # Mehrere Adressen mit Komma: die erste erreichbare rechnet (z. B. ein PC mit Grafikkarte, sonst das NAS).
       PZ_KI_URL: ${PZ_KI_URL-http://ki:3003}
       TZ: ${TZ:-Europe/Zurich}
+    # Videos mit der Grafikeinheit umwandeln (Intel QuickSync, AMD) spart sehr viel Rechenleistung.
+    # Einschalten, wenn /dev/dri vorhanden ist; group_add = Gruppe, der /dev/dri/renderD128 gehört (ls -ln /dev/dri).
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "105"
     volumes:
       # Deine Fotos: genau diese Ordner siehst und bearbeitest du in Pictscher
       - ${PZ_FOTOS:?PZ_FOTOS fehlt in .env}:/bibliothek

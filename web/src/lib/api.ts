@@ -50,7 +50,7 @@ export const put = <T>(pfad: string, daten: unknown) => api<T>(pfad, { methode: 
 export const loeschen = <T>(pfad: string) => api<T>(pfad, { methode: 'DELETE' });
 
 /** Vorschaubild-Adresse. ?v= sorgt dafür, dass der Browser es für immer zwischenspeichern darf. */
-export function vorschauUrl(m: { id: string; aktualisiert_am?: string }, groesse: 'klein' | 'gross' = 'klein') {
+export function vorschauUrl(m: { id: string; aktualisiert_am?: string }, groesse: 'klein' | 'gross' | 'uhd' = 'klein') {
 	const v = m.aktualisiert_am ? Date.parse(m.aktualisiert_am) : 0;
 	return `/api/medien/${m.id}/vorschau/${groesse}?v=${v}`;
 }
@@ -58,3 +58,10 @@ export function vorschauUrl(m: { id: string; aktualisiert_am?: string }, groesse
 export const originalUrl = (id: string, herunterladen = false) => `/api/medien/${id}/original${herunterladen ? '?herunterladen=1' : ''}`;
 export const videoUrl = (id: string) => `/api/medien/${id}/video`;
 export const gesichtUrl = (id: number) => `/api/gesichter/${id}/bild`;
+
+/** Grosse Bildschirme (4K-Fernseher, Beamer, Retina): dort lohnt sich die 4K-Fassung. */
+export function grosserBildschirm(): boolean {
+	if (typeof window === 'undefined') return false;
+	const d = window.devicePixelRatio || 1;
+	return Math.max(screen.width, screen.height) * d > 2300;
+}

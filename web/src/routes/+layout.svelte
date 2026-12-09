@@ -10,6 +10,7 @@
 	import Hochladeleiste from '../lib/Hochladeleiste.svelte';
 	import Seitenleiste from '../lib/Seitenleiste.svelte';
 	import Symbol from '../lib/Symbol.svelte';
+	import { raumnavigationStarten, tvAnsichtAnwenden } from '../lib/raumnavigation';
 	import type { Benutzer } from '../lib/typen';
 	import { bereicheLaden, meldungen, zustand } from '../lib/zustand.svelte';
 
@@ -59,6 +60,8 @@
 			}
 		});
 		pruefen();
+		tvAnsichtAnwenden();
+		return raumnavigationStarten();
 	});
 </script>
 
