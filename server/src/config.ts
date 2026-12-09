@@ -8,7 +8,7 @@ function zahl(wert: string | undefined, standard: number): number {
 
 /** Alle Einstellungen kommen aus Umgebungsvariablen (PZ_…), damit Docker sie setzen kann. */
 export const config = {
-  version: '0.2.1',
+  version: '0.3.0',
   port: zahl(process.env.PZ_PORT, 3210),
   host: process.env.PZ_HOST ?? '0.0.0.0',
   datenbankUrl: process.env.PZ_DATENBANK_URL ?? 'postgres://pictscher:pictscher@localhost:5432/pictscher',
