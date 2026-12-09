@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../sprache.dart';
 import '../ui.dart';
 
 class AnmeldeSeite extends StatefulWidget {
@@ -28,7 +29,7 @@ class _AnmeldeSeiteState extends State<AnmeldeSeite> {
 
   Future<void> _anmelden() async {
     if (_adresse.text.trim().isEmpty || _name.text.trim().isEmpty || _passwort.text.isEmpty) {
-      setState(() => _fehler = 'Bitte alle drei Felder ausfüllen.');
+      setState(() => _fehler = tr('Bitte alle drei Felder ausfüllen.'));
       return;
     }
     setState(() {
@@ -65,31 +66,31 @@ class _AnmeldeSeiteState extends State<AnmeldeSeite> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  Text('Willkommen bei Pictscher',
+                  Text(tr('Willkommen bei Pictscher'),
                       style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
-                  Text('Verbinde die App mit deinem NAS. Die Adresse ist dieselbe, mit der du Pictscher im Browser öffnest.',
+                  Text(tr('Verbinde die App mit deinem NAS. Die Adresse ist dieselbe, mit der du Pictscher im Browser öffnest.'),
                       style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                   const SizedBox(height: 24),
                   TextField(
                     controller: _adresse,
                     keyboardType: TextInputType.url,
                     autocorrect: false,
-                    decoration: const InputDecoration(labelText: 'Adresse', hintText: '192.168.1.20:3210'),
+                    decoration: InputDecoration(labelText: tr('Adresse'), hintText: '192.168.1.20:3210'),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _name,
                     autocorrect: false,
                     autofillHints: const [AutofillHints.username],
-                    decoration: const InputDecoration(labelText: 'Benutzername'),
+                    decoration: InputDecoration(labelText: tr('Benutzername')),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _passwort,
                     obscureText: true,
                     autofillHints: const [AutofillHints.password],
-                    decoration: const InputDecoration(labelText: 'Passwort'),
+                    decoration: InputDecoration(labelText: tr('Passwort')),
                     onSubmitted: (_) => _anmelden(),
                   ),
                   if (_fehler != null) ...[
@@ -101,11 +102,11 @@ class _AnmeldeSeiteState extends State<AnmeldeSeite> {
                     onPressed: _laeuft ? null : _anmelden,
                     child: _laeuft
                         ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Text('Anmelden'),
+                        : Text(tr('Anmelden')),
                   ),
                   const SizedBox(height: 16),
                   Text(
-                      'Unterwegs verbindet sich die App automatisch über Tailscale, wenn die Adresse in Pictscher unter Einstellungen › Erreichbarkeit eingetragen ist.',
+                      tr('Unterwegs verbindet sich die App automatisch über Tailscale, wenn die Adresse in Pictscher unter Einstellungen › Erreichbarkeit eingetragen ist.'),
                       style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                 ]),
               ),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../modelle.dart';
+import '../sprache.dart';
 import '../ui.dart';
 
 class Ziel {
@@ -50,7 +51,7 @@ class _WahlState extends State<_Wahl> {
       setState(() {
         _stapel
           ..clear()
-          ..add(_Ebene(null, 'Ordner', 0, [for (final x in b) (id: x.ordnerId, name: x.name, stufe: x.stufe)]));
+          ..add(_Ebene(null, tr('Ordner'), 0, [for (final x in b) (id: x.ordnerId, name: x.name, stufe: x.stufe)]));
         _laedt = false;
       });
     } on ApiFehler catch (f) {
@@ -78,7 +79,7 @@ class _WahlState extends State<_Wahl> {
   }
 
   Future<void> _neuerOrdner(_Ebene e) async {
-    final name = await nameAbfragen(context, titel: 'Neuer Ordner', knopf: 'Anlegen');
+    final name = await nameAbfragen(context, titel: tr('Neuer Ordner'), knopf: tr('Anlegen'));
     if (name == null || name.isEmpty || !mounted) return;
     if (await versuchen(context, () => apiVon(context).ordnerAnlegen(e.id!, name))) {
       _stapel.removeLast();
@@ -112,7 +113,7 @@ class _WahlState extends State<_Wahl> {
                 ),
           actions: [
             if (darfHierhin)
-              IconButton(tooltip: 'Neuer Ordner', icon: const Icon(Icons.create_new_folder_outlined), onPressed: () => _neuerOrdner(e)),
+              IconButton(tooltip: tr('Neuer Ordner'), icon: const Icon(Icons.create_new_folder_outlined), onPressed: () => _neuerOrdner(e)),
           ],
         ),
         body: _fehler != null
@@ -123,7 +124,7 @@ class _WahlState extends State<_Wahl> {
             : _laedt || e == null
                 ? const Center(child: CircularProgressIndicator())
                 : e.kinder.isEmpty
-                    ? const Center(child: Text('Keine Unterordner.'))
+                    ? Center(child: Text(tr('Keine Unterordner.')))
                     : ListView(children: [
                         for (final k in e.kinder)
                           ListTile(
@@ -140,7 +141,7 @@ class _WahlState extends State<_Wahl> {
                   padding: const EdgeInsets.all(16),
                   child: FilledButton(
                     onPressed: darfHierhin ? () => Navigator.pop(context, Ziel(e.id!, e.name)) : null,
-                    child: Text(darfHierhin ? 'Hierhin: ${e.name}' : 'Hier darfst du nichts ablegen'),
+                    child: Text(darfHierhin ? tr('Hierhin: {name}', {'name': e.name}) : tr('Hier darfst du nichts ablegen')),
                   ),
                 ),
               ),

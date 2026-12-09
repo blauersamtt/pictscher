@@ -73,12 +73,14 @@ export function sichtbarSql(b: Benutzer): RawBuilder<boolean> {
 export interface Bereich {
   ordnerId: string;
   name: string;
-  art: 'eigen' | 'familie' | 'extern' | 'geteilt';
+  art: 'eigen' | 'familie' | 'gemeinsam' | 'backup' | 'extern' | 'geteilt';
   von: string | null;
   stufe: Stufe;
+  /** Von der Person in der Seitenleiste ausgeblendet (bleibt erreichbar, z. B. für die App). */
+  ausgeblendet: boolean;
 }
 
-/** Die Einstiegspunkte für die Seitenleiste: eigener Bereich, Familie, eingebundene Ordner, mit mir geteilte Ordner. */
+/** Die Einstiegspunkte für die Seitenleiste: eigener Bereich, Familie, weitere Hauptordner, Backup, eingebundene und geteilte Ordner. */
 export async function bereicheFuer(b: Benutzer): Promise<Bereich[]> {
   const bereiche: Bereich[] = [];
   const bibs = await db.selectFrom('bibliothek').selectAll().orderBy('name').execute();
@@ -93,7 +95,7 @@ export async function bereicheFuer(b: Benutzer): Promise<Bereich[]> {
     if (stufe === 0) continue;
     ganzeBibs.add(bib.id);
     const art = bib.art === 'benutzer' ? (bib.besitzer_id === b.id ? 'eigen' : 'geteilt') : bib.art;
-    bereiche.push({ ordnerId: wurzelId, name: bib.art === 'benutzer' && bib.besitzer_id === b.id ? 'Meine Fotos' : bib.name, art, von: null, stufe });
+    bereiche.push({ ordnerId: wurzelId, name: bib.art === 'benutzer' && bib.besitzer_id === b.id ? 'Meine Fotos' : bib.name, art, von: null, stufe, ausgeblendet: false });
   }
 
   // Freigaben auf Unterordner, deren Eltern ich nicht sehe: eigene Einstiegspunkte
@@ -108,9 +110,14 @@ export async function bereicheFuer(b: Benutzer): Promise<Bereich[]> {
     if (ganzeBibs.has(f.bibliothek_id)) continue;
     const bib = bibs.find((x) => x.id === f.bibliothek_id)!;
     if ((await stufeFuer(b, { bibliothek_id: f.bibliothek_id, rel_pfad: relEltern(f.rel_pfad) }, bib)) > 0) continue;
-    bereiche.push({ ordnerId: f.id, name: f.name, art: 'geteilt', von: f.von ?? bib.name, stufe: await stufeFuer(b, f, bib) });
+    const stufe = await stufeFuer(b, f, bib);
+    // Der eigene Backup-Ordner heisst in der Seitenleiste einfach «Backup»
+    if (bib.art === 'backup') bereiche.push({ ordnerId: f.id, name: bib.name, art: 'backup', von: null, stufe, ausgeblendet: false });
+    else bereiche.push({ ordnerId: f.id, name: f.name, art: 'geteilt', von: f.von ?? bib.name, stufe, ausgeblendet: false });
   }
-  const reihenfolge = { eigen: 0, familie: 1, extern: 2, geteilt: 3 };
+  const aus = new Set(b.ausgeblendet ?? []);
+  for (const x of bereiche) x.ausgeblendet = aus.has(x.ordnerId);
+  const reihenfolge = { eigen: 0, familie: 1, gemeinsam: 2, backup: 3, extern: 4, geteilt: 5 };
   return bereiche.sort((x, y) => reihenfolge[x.art] - reihenfolge[y.art]);
 }
 

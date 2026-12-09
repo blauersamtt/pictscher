@@ -2,6 +2,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../sprache.dart';
 import 'backup.dart';
 import 'einstellungen.dart';
 import 'ordner.dart';
@@ -50,11 +51,11 @@ class _StartSeiteState extends State<StartSeite> {
             if (i == 1 && _reiter == 1) _ordnerNavigator.currentState?.popUntil((r) => r.isFirst);
             setState(() => _reiter = i);
           },
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.photo_library_outlined), selectedIcon: Icon(Icons.photo_library), label: 'Fotos'),
-            NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: 'Ordner'),
-            NavigationDestination(icon: Icon(Icons.backup_outlined), selectedIcon: Icon(Icons.backup), label: 'Backup'),
-            NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Mehr'),
+          destinations: [
+            NavigationDestination(icon: const Icon(Icons.photo_library_outlined), selectedIcon: const Icon(Icons.photo_library), label: tr('Fotos')),
+            NavigationDestination(icon: const Icon(Icons.folder_outlined), selectedIcon: const Icon(Icons.folder), label: tr('Ordner')),
+            NavigationDestination(icon: const Icon(Icons.backup_outlined), selectedIcon: const Icon(Icons.backup), label: tr('Backup')),
+            NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: tr('Mehr')),
           ],
         ),
       ),

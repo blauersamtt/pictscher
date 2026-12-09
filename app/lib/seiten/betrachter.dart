@@ -14,6 +14,7 @@ import '../api.dart';
 import '../galerie/eintrag.dart';
 import '../galerie/handy.dart';
 import '../speicher.dart';
+import '../sprache.dart';
 import '../ui.dart';
 
 class Betrachter extends StatefulWidget {
@@ -164,10 +165,10 @@ class _BetrachterState extends State<Betrachter> {
   bool _beschaeftigt = false;
 
   static String _ortText(Ort o) => switch (o) {
-        Ort.handy => 'nur Handy',
-        Ort.beide => 'Handy und NAS',
-        Ort.nas => 'NAS',
-        Ort.datei => 'Datei',
+        Ort.handy => tr('nur Handy'),
+        Ort.beide => tr('Handy und NAS'),
+        Ort.nas => tr('NAS'),
+        Ort.datei => tr('Datei'),
       };
 
   /// Teilt das Original: vom Handy direkt, vom NAS erst herunterladen.
@@ -179,14 +180,14 @@ class _BetrachterState extends State<Betrachter> {
       File? datei = e.datei ?? await e.lokal?.originFile;
       if (datei == null && e.nas != null) {
         final r = await http.get(Uri.parse(api.originalUrl(e.nas!.id)), headers: api.kopf);
-        if (r.statusCode != 200) throw ApiFehler('Das Original liess sich nicht laden.');
+        if (r.statusCode != 200) throw ApiFehler(tr('Das Original liess sich nicht laden.'));
         final ordner = await getTemporaryDirectory();
         datei = File('${ordner.path}/${e.nas!.dateiname}');
         await datei.writeAsBytes(r.bodyBytes, flush: true);
       }
       if (datei != null) await teilen([datei]);
     } catch (f) {
-      if (mounted) melden(context, f is ApiFehler ? f.meldung : 'Teilen hat nicht geklappt.');
+      if (mounted) melden(context, f is ApiFehler ? f.meldung : tr('Teilen hat nicht geklappt.'));
     } finally {
       if (mounted) setState(() => _beschaeftigt = false);
     }
@@ -196,13 +197,13 @@ class _BetrachterState extends State<Betrachter> {
     final e = _aktuell;
     switch (was) {
       case 'bearbeiten':
-        if (!await bearbeitenMit(e.lokal!) && mounted) melden(context, 'Keine App zum Bearbeiten gefunden.');
+        if (!await bearbeitenMit(e.lokal!) && mounted) melden(context, tr('Keine App zum Bearbeiten gefunden.'));
       case 'sichern':
         setState(() => _beschaeftigt = true);
         try {
           await einzelnSichern(apiVon(context), e.lokal!);
           e.gesichert = true;
-          if (mounted) melden(context, 'Auf dem NAS gesichert.');
+          if (mounted) melden(context, tr('Auf dem NAS gesichert.'));
           widget.geaendert?.call();
         } on ApiFehler catch (f) {
           if (mounted) melden(context, f.meldung);
@@ -219,11 +220,11 @@ class _BetrachterState extends State<Betrachter> {
         _entfernenWennLeer(e);
       case 'nas':
         final ja = await bestaetigen(context,
-            titel: 'Vom NAS löschen?',
+            titel: tr('Vom NAS löschen?'),
             text: e.lokal != null
-                ? 'Das Foto kommt auf dem NAS in den Papierkorb. Auf dem Handy bleibt es.'
-                : 'Das Foto kommt auf dem NAS in den Papierkorb und lässt sich dort 30 Tage lang zurückholen.',
-            knopf: 'Löschen');
+                ? tr('Das Foto kommt auf dem NAS in den Papierkorb. Auf dem Handy bleibt es.')
+                : tr('Das Foto kommt auf dem NAS in den Papierkorb und lässt sich dort 30 Tage lang zurückholen.'),
+            knopf: tr('Löschen'));
         if (!ja || !mounted) return;
         if (!await versuchen(context, () => apiVon(context).medienLoeschen([e.nas!.id]))) return;
         e.nas = null;
@@ -282,7 +283,7 @@ class _BetrachterState extends State<Betrachter> {
                         ),
                         Text(
                           zeit == null
-                              ? '${_index + 1} von ${widget.eintraege.length}'
+                              ? tr('{i} von {n}', {'i': _index + 1, 'n': widget.eintraege.length})
                               : '${zeit.hour.toString().padLeft(2, '0')}:${zeit.minute.toString().padLeft(2, '0')} · ${m.name} · ${_ortText(m.ort)}',
                           style: const TextStyle(
                             fontSize: 12,
@@ -293,35 +294,35 @@ class _BetrachterState extends State<Betrachter> {
                     ),
                     actions: [
                       IconButton(
-                        tooltip: 'Diashow',
+                        tooltip: tr('Diashow'),
                         icon: const Icon(Icons.slideshow_outlined),
                         onPressed: _diaStarten,
                       ),
                       if (m.nas != null)
                         IconButton(
-                          tooltip: m.favorit ? 'Kein Favorit mehr' : 'Favorit',
+                          tooltip: m.favorit ? tr('Kein Favorit mehr') : tr('Favorit'),
                           icon: Icon(
                             m.favorit ? Icons.favorite : Icons.favorite_border,
                           ),
                           onPressed: _favorit,
                         ),
                       IconButton(
-                        tooltip: 'Teilen',
+                        tooltip: tr('Teilen'),
                         icon: const Icon(Icons.share_outlined),
                         onPressed: _beschaeftigt ? null : _teilen,
                       ),
                       PopupMenuButton<String>(
-                        tooltip: 'Mehr',
+                        tooltip: tr('Mehr'),
                         onSelected: _aktion,
                         itemBuilder: (_) => [
                           if (m.lokal != null)
-                            const PopupMenuItem(value: 'bearbeiten', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Bearbeiten mit …'))),
+                            PopupMenuItem(value: 'bearbeiten', child: ListTile(leading: const Icon(Icons.edit_outlined), title: Text(tr('Bearbeiten mit …')))),
                           if (m.ort == Ort.handy)
-                            const PopupMenuItem(value: 'sichern', child: ListTile(leading: Icon(Icons.backup_outlined), title: Text('Jetzt aufs NAS sichern'))),
+                            PopupMenuItem(value: 'sichern', child: ListTile(leading: const Icon(Icons.backup_outlined), title: Text(tr('Jetzt aufs NAS sichern')))),
                           if (m.lokal != null)
-                            const PopupMenuItem(value: 'handy', child: ListTile(leading: Icon(Icons.phone_android), title: Text('Vom Handy löschen'))),
+                            PopupMenuItem(value: 'handy', child: ListTile(leading: const Icon(Icons.phone_android), title: Text(tr('Vom Handy löschen')))),
                           if (m.nas != null)
-                            const PopupMenuItem(value: 'nas', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Vom NAS löschen'))),
+                            PopupMenuItem(value: 'nas', child: ListTile(leading: const Icon(Icons.delete_outline), title: Text(tr('Vom NAS löschen')))),
                         ],
                       ),
                     ],
@@ -462,7 +463,7 @@ class _VideoState extends State<_Video> {
         throw StateError('keine Quelle');
       }
     } catch (_) {
-      if (mounted) setState(() => _fehler = 'Dieses Video lässt sich hier nicht abspielen.');
+      if (mounted) setState(() => _fehler = tr('Dieses Video lässt sich hier nicht abspielen.'));
       return;
     }
     if (!mounted) return;
@@ -482,7 +483,7 @@ class _VideoState extends State<_Video> {
       setState(() {});
       if (widget.aktiv) s.play();
     } catch (_) {
-      if (mounted) setState(() => _fehler = 'Dieses Video lässt sich hier nicht abspielen.');
+      if (mounted) setState(() => _fehler = tr('Dieses Video lässt sich hier nicht abspielen.'));
     }
   }
 

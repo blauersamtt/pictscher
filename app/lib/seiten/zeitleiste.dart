@@ -13,6 +13,7 @@ import '../galerie/handy.dart';
 import '../galerie/zusammenfuehren.dart';
 import '../modelle.dart';
 import '../speicher.dart';
+import '../sprache.dart';
 import '../ui.dart';
 import 'betrachter.dart';
 
@@ -82,7 +83,7 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
       nasLaden: () async {
         if (nasEnde) return const [];
         if (api.basis == null && await api.verbindungFinden() == null) {
-          throw ApiFehler('Der Server ist gerade nicht erreichbar.', code: 'offline');
+          throw ApiFehler(tr('Der Server ist gerade nicht erreichbar.'), code: 'offline');
         }
         final r = await api.zeitleiste(nach: letztes, anzahl: 300);
         if (r.medien.isNotEmpty) letztes = r.medien.last;
@@ -153,7 +154,7 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
     final gruppen = <String, List<Eintrag>>{};
     for (final e in _eintraege) {
       final d = e.zeit;
-      gruppen.putIfAbsent(d == null ? 'Ohne Datum' : '${monatName(d.month)} ${d.year}', () => []).add(e);
+      gruppen.putIfAbsent(d == null ? tr('Ohne Datum') : monatJahrText(d), () => []).add(e);
     }
     final offline = z?.nasFehler != null;
     final fertig = z?.fertig ?? false;
@@ -161,15 +162,15 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
       if (!_handy && z != null)
         _Hinweis(
           icon: Icons.phone_android,
-          text: 'Auch die Fotos auf diesem Handy hier zeigen?',
-          knopf: 'Erlauben',
+          text: tr('Auch die Fotos auf diesem Handy hier zeigen?'),
+          knopf: tr('Erlauben'),
           onPressed: () => _neu(fragen: true),
         ),
       if (offline)
         _Hinweis(
           icon: Icons.cloud_off_outlined,
-          text: 'Das NAS ist gerade nicht erreichbar. Du siehst nur die Fotos auf dem Handy.',
-          knopf: 'Nochmal',
+          text: tr('Das NAS ist gerade nicht erreichbar. Du siehst nur die Fotos auf dem Handy.'),
+          knopf: tr('Nochmal'),
           onPressed: () async {
             apiVon(context).basis = null;
             await _neu();
@@ -177,7 +178,7 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
         ),
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('Fotos')),
+      appBar: AppBar(title: Text(tr('Fotos'))),
       body: z == null || (_eintraege.isEmpty && !fertig)
           ? Column(children: [...hinweise, const Expanded(child: Center(child: CircularProgressIndicator()))])
           : RefreshIndicator(
@@ -190,7 +191,7 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
                     child: Center(
                       child: Padding(
                         padding: const EdgeInsets.all(32),
-                        child: Text('Noch keine Fotos. Lade welche hoch oder schalte das Backup ein.',
+                        child: Text(tr('Noch keine Fotos. Lade welche hoch oder schalte das Backup ein.'),
                             textAlign: TextAlign.center, style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
                       ),
                     ),
@@ -241,8 +242,9 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
 
   String _zusammenfassung() {
     final nurHandy = _eintraege.where((e) => e.ort == Ort.handy).length;
-    final gesamt = '${_eintraege.length} Fotos und Videos';
-    return nurHandy == 0 ? gesamt : '$gesamt · $nurHandy nur auf dem Handy';
+    final n = _eintraege.length;
+    final gesamt = n == 1 ? tr('1 Foto') : tr('{n} Fotos und Videos', {'n': n});
+    return nurHandy == 0 ? gesamt : '$gesamt · ${tr('{n} nur auf dem Handy', {'n': nurHandy})}';
   }
 }
 
