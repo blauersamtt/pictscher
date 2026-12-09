@@ -1,6 +1,7 @@
 // «Mehr»: Konto, Verbindung, Sprache, Abmelden.
 import 'package:material_ui/material_ui.dart';
 
+import '../galerie/handy.dart' show linkOeffnen;
 import '../backup/dienst.dart';
 import '../main.dart';
 import '../sprache.dart';
@@ -95,8 +96,21 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite> {
         ),
         const SizedBox(height: 24),
         Center(
-          child: Text(tr('Pictscher · ein zerokool-Projekt'),
-              style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => linkOeffnen('https://zerokool.ch'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: Image.asset('assets/zerokool.png', width: 18, height: 18)),
+                const SizedBox(width: 6),
+                Text(tr('Pictscher · ein zerokool-Projekt'),
+                    style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+              ]),
+            ),
+          ),
         ),
       ]),
     );

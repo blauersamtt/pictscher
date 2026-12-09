@@ -93,6 +93,15 @@ Future<void> teilen(List<File> dateien) async {
 /// Verbindung zu Android für das, was Flutter nicht selbst kann.
 const system = MethodChannel('pictscher/system');
 
+/// Öffnet eine Webseite im Browser.
+Future<void> linkOeffnen(String url) async {
+  try {
+    await system.invokeMethod<bool>('link', {'url': url});
+  } on PlatformException {
+    // ohne Browser geht es halt nicht
+  }
+}
+
 /// Öffnet «Bearbeiten mit …» (z. B. Google Fotos, Snapseed).
 Future<bool> bearbeitenMit(AssetEntity foto) async {
   try {

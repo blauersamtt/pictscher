@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Zerokool from '../../lib/Zerokool.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { post } from '../../lib/api';
@@ -46,7 +47,7 @@
 		{#if fehler}<p class="fehlertext">{fehler}</p>{/if}
 		<button class="knopf haupt gross" disabled={laeuft}>{laeuft ? t('Anmelden …') : t('Anmelden')}</button>
 	</form>
-	<p class="leise klein fuss">{t('Ein zerokool-Projekt')}</p>
+	<div class="fuss"><Zerokool /></div>
 </main>
 
 <style>

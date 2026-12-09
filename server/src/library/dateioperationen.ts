@@ -15,6 +15,7 @@ import { videoLoeschen } from '../media/video.js';
 import { vorschauLoeschen } from '../media/vorschau.js';
 import { BEARBEITEN, HOCHLADEN, ordnerMitRecht, stufeFuer, type OrdnerMitBib } from './rechte.js';
 import { dateiAbgleichen, ordnerSicherstellen } from './scanner.js';
+import { hauptordnerUmbenennen } from './bibliotheken.js';
 
 /**
  * Alles, was Pictscher an Ordnern und Dateien verändert. Immer zuerst auf der Festplatte,
@@ -86,7 +87,11 @@ async function teilbaumUmhaengen(quelle: OrdnerMitBib, zielBib: Bibliothek, ziel
 
 export async function ordnerUmbenennen(b: Benutzer, id: string, rohName: string): Promise<void> {
   const o = await ordnerMitRecht(b, id, BEARBEITEN);
-  if (o.rel_pfad === '') throw ungueltig('Den obersten Ordner eines Bereichs kann man nicht umbenennen.');
+  if (o.rel_pfad === '') {
+    // Hauptordner (selbst angelegte und «Familie») lassen sich umbenennen, persönliche Bereiche nicht
+    if (o.bib.art === 'gemeinsam' || o.bib.art === 'familie') return hauptordnerUmbenennen(o.bib, o.id, rohName);
+    throw ungueltig('Den obersten Ordner eines Bereichs kann man nicht umbenennen.');
+  }
   const name = nameGueltig(rohName);
   if (name === o.name) return;
   const neuRel = relVerbinden(relEltern(o.rel_pfad), name);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Zerokool from '../../lib/Zerokool.svelte';
 	import { get, loeschen, patch, post, put } from '../../lib/api';
 	import Dialog from '../../lib/Dialog.svelte';
 	import KiEinstellungen from '../../lib/KiEinstellungen.svelte';
@@ -415,7 +416,7 @@
 			{/if}
 		</section>
 	{/if}
-	<p class="leise klein fuss">{t('Pictscher ist freie Software (AGPL-3.0) · ein zerokool-Projekt')}</p>
+	<div class="fuss"><Zerokool lizenz /></div>
 </main>
 
 <Dialog bind:offen={personOffen} titel={t('Person hinzufügen')}>
