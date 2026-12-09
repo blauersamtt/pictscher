@@ -1,10 +1,14 @@
 // Backup-Einstellungen: ein/aus, Alben und Ziele, Regeln für WLAN und mobile Daten, Speicher freigeben.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../api.dart';
 import '../backup/dienst.dart';
+import '../galerie/handy.dart';
+import '../galerie/handy_alben.dart';
 import '../speicher.dart';
 import '../ui.dart';
 import 'ordner_wahl.dart';
@@ -145,7 +149,7 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(album.name, style: Theme.of(c).textTheme.titleLarge),
+              child: Text(albumName(album), style: Theme.of(c).textTheme.titleLarge),
             ),
             SwitchListTile(
               title: const Text('Dieses Album sichern'),
@@ -161,7 +165,7 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
               subtitle: Text(_zielText(w)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () async {
-                final z = await ordnerWaehlen(c, titel: 'Ziel für ${album.name}');
+                final z = await ordnerWaehlen(c, titel: 'Ziel für ${albumName(album)}');
                 if (z == null) return;
                 w
                   ..zielId = z.id
@@ -204,28 +208,95 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
     return w.nachMonat ? '$basis › Jahr › Monat' : basis;
   }
 
+  /// Platz freigeben: entfernt vom Handy nur, was nachweislich auf dem NAS liegt.
+  /// Jede Datei wird geprüft (gleicher Fingerabdruck wie auf dem Server), nicht nur das Backup-Gedächtnis.
   Future<void> _speicherFreigeben() async {
-    final gesichert = await Speicher.gesichertLesen();
-    // Nur, was noch auf dem Handy liegt
-    final vorhanden = <String>[];
-    for (final id in gesichert) {
-      if (await AssetEntity.fromId(id) != null) vorhanden.add(id);
+    final api = apiVon(context);
+    final stand = ValueNotifier<String>('Suche gesicherte Fotos …');
+    var abbrechen = false;
+    unawaited(showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        title: const Text('Platz freigeben'),
+        content: Row(children: [
+          const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
+          const SizedBox(width: 16),
+          Expanded(child: ValueListenableBuilder(valueListenable: stand, builder: (_, s, _) => Text(s))),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () {
+                abbrechen = true;
+                Navigator.pop(c);
+              },
+              child: const Text('Abbrechen')),
+        ],
+      ),
+    ));
+    final sicher = <AssetEntity>[];
+    var bytes = 0;
+    String? fehler;
+    try {
+      if (api.basis == null && await api.verbindungFinden() == null) {
+        throw ApiFehler('Das NAS ist gerade nicht erreichbar. Platz freigeben geht nur, wenn Pictscher nachsehen kann.');
+      }
+      final kandidaten = <AssetEntity>[];
+      for (final id in await Speicher.gesichertLesen()) {
+        final a = await AssetEntity.fromId(id);
+        if (a != null) kandidaten.add(a);
+      }
+      // In Paketen: Fingerabdruck berechnen, dann den Server fragen
+      for (var i = 0; i < kandidaten.length && !abbrechen; i += 100) {
+        final paket = <String, ({AssetEntity a, int bytes})>{};
+        for (final a in kandidaten.skip(i).take(100)) {
+          if (abbrechen) break;
+          stand.value = 'Prüfe ${math.min(kandidaten.length, i + paket.length + 1)} von ${kandidaten.length} …';
+          final d = await handyAbdruck(a);
+          if (d != null) paket[d.abdruck] = (a: a, bytes: d.bytes);
+        }
+        if (paket.isEmpty || abbrechen) continue;
+        final vorhanden = await api.abdrueckePruefen(paket.keys.toList());
+        for (final abdruck in vorhanden.keys) {
+          final p = paket[abdruck];
+          if (p == null) continue;
+          sicher.add(p.a);
+          bytes += p.bytes;
+        }
+      }
+    } on ApiFehler catch (f) {
+      fehler = f.meldung;
+    } catch (f) {
+      fehler = 'Das Prüfen hat nicht geklappt: $f';
     }
     if (!mounted) return;
-    if (vorhanden.isEmpty) {
-      melden(context, 'Auf dem Handy liegen keine Fotos, die schon gesichert sind.');
+    if (abbrechen) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    if (fehler != null) {
+      melden(context, fehler);
+      return;
+    }
+    if (sicher.isEmpty) {
+      melden(context, 'Auf dem Handy liegen keine Fotos, die schon sicher auf dem NAS sind.');
       return;
     }
     final ok = await bestaetigen(context,
-        titel: 'Speicher freigeben?',
-        text:
-            '${vorhanden.length} Fotos und Videos sind schon auf dem NAS gesichert. Sie werden vom Handy entfernt und bleiben auf dem NAS. Android fragt gleich noch einmal nach.',
+        titel: 'Platz freigeben?',
+        text: '${sicher.length == 1 ? 'Ein Foto' : '${sicher.length} Fotos und Videos'} (${_groesse(bytes)}) ${sicher.length == 1 ? 'liegt' : 'liegen'} sicher auf dem NAS. '
+            'Sie werden vom Handy entfernt und bleiben auf dem NAS. Android fragt gleich noch einmal nach; '
+            'ab Android 11 lassen sie sich 30 Tage lang aus dem Papierkorb des Handys zurückholen.',
         knopf: 'Vom Handy entfernen');
     if (!ok) return;
-    final weg = await PhotoManager.editor.deleteWithIds(vorhanden);
+    final weg = await handyLoeschen(sicher);
     await Speicher.gesichertVergessen(weg);
     if (mounted) melden(context, '${weg.length} vom Handy entfernt.');
     _laden();
+  }
+
+  static String _groesse(int bytes) {
+    if (bytes >= 1 << 30) return '${(bytes / (1 << 30)).toStringAsFixed(1)} GB';
+    if (bytes >= 1 << 20) return '${(bytes / (1 << 20)).round()} MB';
+    return '${(bytes / 1024).round()} KB';
   }
 
   @override
@@ -313,7 +384,7 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
                         e.alben.putIfAbsent(a.id, () => AlbumWahl()).aktiv = v ?? false;
                         _speichern();
                       },
-                      title: Text(a.name),
+                      title: Text(albumName(a)),
                       subtitle: Text(
                           '${_anzahl[a.id] ?? 0} Dateien${(e.alben[a.id]?.aktiv ?? false) ? ' → ${_zielText(e.alben[a.id]!)}' : ''}',
                           maxLines: 1,
@@ -333,8 +404,8 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
                   _Titel('Speicher'),
                   ListTile(
                     leading: const Icon(Icons.cleaning_services_outlined),
-                    title: const Text('Speicher freigeben'),
-                    subtitle: const Text('Entfernt Fotos vom Handy, die schon auf dem NAS gesichert sind.'),
+                    title: const Text('Platz freigeben'),
+                    subtitle: const Text('Entfernt Fotos vom Handy, die nachweislich sicher auf dem NAS liegen.'),
                     onTap: _speicherFreigeben,
                   ),
                 ],

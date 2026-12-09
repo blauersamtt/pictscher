@@ -1,8 +1,15 @@
 // Pictscher für Android: Fotos auf dem eigenen NAS ansehen, verwalten und das Handy sichern.
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:photo_manager/photo_manager.dart';
 
 import 'api.dart';
 import 'backup/dienst.dart';
+import 'galerie/eintrag.dart';
+import 'galerie/handy.dart';
+import 'seiten/betrachter.dart';
 import 'seiten/anmelden.dart';
 import 'seiten/start.dart';
 import 'speicher.dart';
@@ -29,8 +36,41 @@ class PictscherApp extends StatefulWidget {
 
 class _PictscherAppState extends State<PictscherApp> {
   late bool _angemeldet = widget.api.angemeldet;
+  final _navigator = GlobalKey<NavigatorState>();
 
   void _anmeldungGeaendert() => setState(() => _angemeldet = widget.api.angemeldet);
+
+  @override
+  void initState() {
+    super.initState();
+    // Pictscher als Galerie: eine andere App öffnet ein Foto oder Video mit Pictscher
+    system.setMethodCallHandler((call) async {
+      if (call.method == 'ansehen') await _ansehen(call.arguments);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await _ansehen(await system.invokeMethod<Object?>('geoeffnet'));
+      } on MissingPluginException {
+        // Tests und andere Plattformen
+      }
+    });
+  }
+
+  Future<void> _ansehen(Object? daten) async {
+    if (daten is! Map) return;
+    final id = daten['id'] as String?;
+    final pfad = daten['pfad'] as String?;
+    Eintrag? e;
+    if (id != null) {
+      try {
+        final a = await AssetEntity.fromId(id);
+        if (a != null) e = Eintrag(lokal: a);
+      } catch (_) {/* kein Zugriff auf die Mediathek: dann die Kopie zeigen */}
+    }
+    if (e == null && pfad != null) e = Eintrag(datei: File(pfad));
+    if (e == null) return;
+    await _navigator.currentState?.push(MaterialPageRoute(builder: (_) => Betrachter(eintraege: [e!], start: 0)));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +79,7 @@ class _PictscherAppState extends State<PictscherApp> {
       anmeldungGeaendert: _anmeldungGeaendert,
       child: MaterialApp(
         title: 'Pictscher',
+        navigatorKey: _navigator,
         debugShowCheckedModeBanner: false,
         theme: thema(Brightness.light),
         darkTheme: thema(Brightness.dark),

@@ -178,8 +178,9 @@ class Api {
   Future<({List<Medium> medien, bool mehr})> zeitleiste({Medium? nach, int anzahl = 200}) async {
     final j = await get('/zeitleiste', {
       'anzahl': '$anzahl',
-      if (nach?.aufgenommen != null) 'vor': nach!.aufgenommen!.toUtc().toIso8601String(),
-      if (nach?.aufgenommen != null) 'vorId': nach!.id,
+      // Fotos ohne Datum kommen am Schluss; der Server zählt sie als «Jahr 1»
+      if (nach != null) 'vor': (nach.aufgenommen?.toUtc() ?? DateTime.utc(1)).toIso8601String(),
+      if (nach != null) 'vorId': nach.id,
     });
     return (
       medien: (j['medien'] as List).map((e) => Medium.aus(e as Map<String, dynamic>)).toList(),
@@ -201,8 +202,8 @@ class Api {
   String videoUrl(String id) => '${basis ?? ''}/api/medien/$id/video';
 
   /// Lädt eine Datei hoch. [relpfad] wie "Handy/2026/12" legt Unterordner an.
-  /// Gibt den Status des Servers zurück: "neu", "doppelt" oder "uebersprungen".
-  Future<({String status, String? grund})> hochladen(String zielId, File datei, String dateiname,
+  /// Gibt den Status des Servers zurück: "neu", "duplikat" oder "uebersprungen", dazu die ID auf dem NAS.
+  Future<({String status, String? grund, String? id})> hochladen(String zielId, File datei, String dateiname,
       {String relpfad = ''}) async {
     final b = basis;
     if (b == null) throw ApiFehler('Der Server ist gerade nicht erreichbar.', code: 'offline');
@@ -217,6 +218,14 @@ class Api {
           status: antwort.statusCode);
     }
     final e = ((j as Map)['ergebnisse'] as List).first as Map;
-    return (status: e['status'] as String, grund: e['grund'] as String?);
+    return (status: e['status'] as String, grund: e['grund'] as String?, id: e['id'] as String?);
   }
+
+  /// Welche Fingerabdrücke (SHA-1, hex) liegen sicher auf dem NAS? Antwort: Abdruck → NAS-ID.
+  Future<Map<String, String>> abdrueckePruefen(List<String> abdruecke) async {
+    final j = await post('/medien/abdruecke', {'abdruecke': abdruecke});
+    return ((j['vorhanden'] as Map?) ?? {}).map((k, v) => MapEntry(k as String, v as String));
+  }
+
+  String originalUrl(String id) => '${basis ?? ''}/api/medien/$id/original';
 }

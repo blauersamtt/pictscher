@@ -1,10 +1,12 @@
 // Kleine Bausteine, die mehrere Seiten brauchen.
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
 
 import 'api.dart';
+import 'galerie/eintrag.dart';
 import 'main.dart';
-import 'modelle.dart';
 
 Api apiVon(BuildContext context) => ApiBereich.von(context).api;
 
@@ -35,13 +37,50 @@ class ServerBild extends StatelessWidget {
   }
 }
 
+/// Vorschaubild eines Galerie-Eintrags: vom Handy (schnell, auch offline) oder vom NAS.
+class EintragBild extends StatelessWidget {
+  const EintragBild({super.key, required this.eintrag, this.gross = false, this.fit = BoxFit.cover});
+  final Eintrag eintrag;
+  final bool gross;
+  final BoxFit fit;
+
+  @override
+  Widget build(BuildContext context) {
+    final farbe = Theme.of(context).colorScheme.surfaceContainerHigh;
+    final lokal = eintrag.lokal;
+    if (lokal != null) {
+      return AssetEntityImage(
+        lokal,
+        isOriginal: false,
+        thumbnailSize: gross ? const ThumbnailSize(2160, 2160) : const ThumbnailSize.square(320),
+        thumbnailFormat: ThumbnailFormat.jpeg,
+        fit: fit,
+        errorBuilder: (_, _, _) => ColoredBox(color: farbe),
+        frameBuilder: (_, kind, frame, _) => frame == null ? ColoredBox(color: farbe) : kind,
+      );
+    }
+    if (eintrag.nas != null) return ServerBild(id: eintrag.nas!.id, gross: gross, fit: fit);
+    if (eintrag.datei != null && !eintrag.istVideo) return Image.file(eintrag.datei!, fit: fit);
+    return ColoredBox(color: farbe);
+  }
+}
+
 /// Eine Kachel im Fotoraster. Auch mit der Fernbedienung (Android TV) wählbar: Pfeile und OK.
+/// Mit [zeigeOrt] ein kleines Zeichen oben links: nur auf dem Handy, an beiden Orten, nur auf dem NAS.
 class FotoKachel extends StatefulWidget {
-  const FotoKachel({super.key, required this.medium, required this.onTap, this.onLongPress, this.gewaehlt});
-  final Medium medium;
+  const FotoKachel({
+    super.key,
+    required this.eintrag,
+    required this.onTap,
+    this.onLongPress,
+    this.gewaehlt,
+    this.zeigeOrt = false,
+  });
+  final Eintrag eintrag;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final bool? gewaehlt;
+  final bool zeigeOrt;
 
   @override
   State<FotoKachel> createState() => _FotoKachelState();
@@ -53,8 +92,14 @@ class _FotoKachelState extends State<FotoKachel> {
   @override
   Widget build(BuildContext context) {
     final akzent = Theme.of(context).colorScheme.primary;
-    final medium = widget.medium;
+    final e = widget.eintrag;
     final gewaehlt = widget.gewaehlt;
+    final ort = switch (e.ort) {
+      Ort.handy => (Icons.cloud_off_outlined, 'Nur auf dem Handy, noch nicht gesichert'),
+      Ort.beide => (Icons.cloud_done_outlined, 'Auf dem Handy und auf dem NAS'),
+      Ort.nas => (Icons.cloud_outlined, 'Nur auf dem NAS'),
+      Ort.datei => (Icons.insert_drive_file_outlined, 'Datei'),
+    };
     return InkWell(
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
@@ -64,18 +109,27 @@ class _FotoKachelState extends State<FotoKachel> {
         scale: _fokus ? 1.06 : 1,
         duration: const Duration(milliseconds: 120),
         child: Stack(fit: StackFit.expand, children: [
-        ClipRRect(borderRadius: BorderRadius.circular(4), child: ServerBild(id: medium.id)),
-        if (medium.istVideo)
+        ClipRRect(borderRadius: BorderRadius.circular(4), child: EintragBild(eintrag: e)),
+        if (e.istVideo)
           Positioned(
             right: 4,
             bottom: 4,
             child: _Plakette(
               icon: Icons.play_arrow_rounded,
-              text: medium.dauerMs == null ? null : dauerText(medium.dauerMs!),
+              text: e.dauerMs == null ? null : dauerText(e.dauerMs!),
             ),
           ),
-        if (medium.favorit)
+        if (e.favorit)
           const Positioned(left: 4, bottom: 4, child: Icon(Icons.favorite, size: 16, color: Colors.white)),
+        if (widget.zeigeOrt && gewaehlt == null)
+          Positioned(
+            left: 4,
+            top: 4,
+            child: Tooltip(
+              message: ort.$2,
+              child: Icon(ort.$1, size: 16, color: Colors.white, shadows: const [Shadow(blurRadius: 4)]),
+            ),
+          ),
         if (gewaehlt != null)
           AnimatedContainer(
             duration: const Duration(milliseconds: 120),
