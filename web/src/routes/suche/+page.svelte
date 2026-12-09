@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Symbol from '../../lib/Symbol.svelte';
 	import { page } from '$app/state';
 	import { get } from '../../lib/api';
 	import Betrachter from '../../lib/Betrachter.svelte';
@@ -17,6 +18,7 @@
 	let kiAus = $state(false);
 	let laedt = $state(false);
 	let offen: number | null = $state(null);
+	let dia: number | null = $state(null);
 
 	let lauf = 0;
 	$effect(() => {
@@ -47,6 +49,7 @@
 	<header>
 		<h1>{q ? `„${q}“` : 'Suche'}</h1>
 		<p class="leise">{laedt ? 'Sucht …' : q ? anzahl(medien.length, 'Treffer', 'Treffer') : ''}</p>
+		{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title="Diashow"><Symbol name="diashow" groesse={18} /><span class="text">Diashow</span></button>{/if}
 	</header>
 
 	{#if !q}
@@ -80,9 +83,13 @@
 	{/if}
 </main>
 
-<Betrachter {medien} bind:index={offen} />
+<Betrachter {medien} bind:index={offen} bind:diashowAb={dia} />
 
 <style>
+	header > .knopf {
+		margin-left: auto;
+		align-self: center;
+	}
 	main {
 		padding: 28px 32px 80px;
 	}

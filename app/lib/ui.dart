@@ -35,8 +35,8 @@ class ServerBild extends StatelessWidget {
   }
 }
 
-/// Eine Kachel im Fotoraster.
-class FotoKachel extends StatelessWidget {
+/// Eine Kachel im Fotoraster. Auch mit der Fernbedienung (Android TV) wählbar: Pfeile und OK.
+class FotoKachel extends StatefulWidget {
   const FotoKachel({super.key, required this.medium, required this.onTap, this.onLongPress, this.gewaehlt});
   final Medium medium;
   final VoidCallback onTap;
@@ -44,12 +44,26 @@ class FotoKachel extends StatelessWidget {
   final bool? gewaehlt;
 
   @override
+  State<FotoKachel> createState() => _FotoKachelState();
+}
+
+class _FotoKachelState extends State<FotoKachel> {
+  bool _fokus = false;
+
+  @override
   Widget build(BuildContext context) {
     final akzent = Theme.of(context).colorScheme.primary;
-    return GestureDetector(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Stack(fit: StackFit.expand, children: [
+    final medium = widget.medium;
+    final gewaehlt = widget.gewaehlt;
+    return InkWell(
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
+      onFocusChange: (f) => setState(() => _fokus = f),
+      borderRadius: BorderRadius.circular(4),
+      child: AnimatedScale(
+        scale: _fokus ? 1.06 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: Stack(fit: StackFit.expand, children: [
         ClipRRect(borderRadius: BorderRadius.circular(4), child: ServerBild(id: medium.id)),
         if (medium.istVideo)
           Positioned(
@@ -67,15 +81,24 @@ class FotoKachel extends StatelessWidget {
             duration: const Duration(milliseconds: 120),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(4),
-              border: gewaehlt! ? Border.all(color: akzent, width: 3) : null,
-              color: gewaehlt! ? akzent.withValues(alpha: 0.18) : Colors.transparent,
+              border: gewaehlt ? Border.all(color: akzent, width: 3) : null,
+              color: gewaehlt ? akzent.withValues(alpha: 0.18) : Colors.transparent,
             ),
             alignment: Alignment.topRight,
             padding: const EdgeInsets.all(4),
-            child: Icon(gewaehlt! ? Icons.check_circle : Icons.radio_button_unchecked,
-                size: 20, color: gewaehlt! ? akzent : Colors.white),
+            child: Icon(gewaehlt ? Icons.check_circle : Icons.radio_button_unchecked,
+                size: 20, color: gewaehlt ? akzent : Colors.white),
           ),
-      ]),
+        // Gut sichtbarer Rahmen, wenn die Fernbedienung hier steht
+        if (_fokus)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: akzent, width: 4),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }

@@ -1,3 +1,4 @@
+import { atempause, NACHT_BIS, NACHT_VON, parallelGrenze } from '../jobs/tempo.js';
 import fs from 'node:fs/promises';
 import { sql } from 'kysely';
 import { config } from '../config.js';
@@ -22,8 +23,6 @@ export interface KiEinstellungen {
   nurNachts: boolean;
 }
 export const KI_STANDARD: KiEinstellungen = { an: true, nurNachts: false };
-const NACHT_VON = 1;
-const NACHT_BIS = 7;
 
 let log: (text: string, fehler?: unknown) => void = () => {};
 let laeuft = false;
@@ -150,8 +149,10 @@ export async function kiSchleife(logger: typeof log): Promise<void> {
 
       // In kleinen Gruppen parallel; bricht ab, sobald der Dienst wegfällt
       let abbrechen = false;
-      for (let i = 0; i < offen.length && !abbrechen && laeuft; i += config.kiParallel) {
-        await Promise.all(offen.slice(i, i + config.kiParallel).map(async ({ id }) => {
+      const parallel = parallelGrenze(config.kiParallel);
+      for (let i = 0; i < offen.length && !abbrechen && laeuft; i += parallel) {
+        const beginn = Date.now();
+        await Promise.all(offen.slice(i, i + parallel).map(async ({ id }) => {
           try {
             await eines(id);
             zeiten.push(Date.now());
@@ -165,6 +166,7 @@ export async function kiSchleife(logger: typeof log): Promise<void> {
             await db.updateTable('medium').set({ ki_status: 'fehler' }).where('id', '=', id).execute();
           }
         }));
+        await atempause(Date.now() - beginn);
       }
       while (zeiten.length && zeiten[0] < Date.now() - 60_000) zeiten.shift();
       kiZustand.proMinute = zeiten.length;

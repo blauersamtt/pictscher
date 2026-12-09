@@ -1,4 +1,6 @@
 // Zeitleiste: alle Fotos, die ich sehen darf, neueste zuerst, nach Monat gruppiert.
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -107,8 +109,11 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
                           SliverPadding(
                             padding: const EdgeInsets.symmetric(horizontal: 4),
                             sliver: SliverGrid.builder(
-                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 4, mainAxisSpacing: 3, crossAxisSpacing: 3),
+                              // Handy: 4 Spalten; Tablet und Fernseher: so viele, dass jede Kachel etwa 200 Punkte breit ist
+                              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: math.max(4, MediaQuery.sizeOf(context).width ~/ 200),
+                                  mainAxisSpacing: 3,
+                                  crossAxisSpacing: 3),
                               itemCount: g.value.length,
                               itemBuilder: (context, i) {
                                 final m = g.value[i];

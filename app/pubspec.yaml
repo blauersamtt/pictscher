@@ -23,6 +23,7 @@ dependencies:
   cached_network_image: ^4.1.1
   path_provider: ^2.1.6
   image_picker: ^1.2.4
+  wakelock_plus: ^1.8.0
 
 dev_dependencies:
   flutter_test:

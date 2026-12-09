@@ -17,6 +17,7 @@
 	let medien: MediumKurz[] = $state([]);
 	let name = $state('');
 	let offen: number | null = $state(null);
+	let dia: number | null = $state(null);
 	let zusammenOffen = $state(false);
 	let andere: Person[] = $state([]);
 
@@ -91,6 +92,7 @@
 				</form>
 				<p class="leise">{anzahl(medien.length, 'Foto', 'Fotos')} · Der Name gilt für die ganze Familie.</p>
 				<div class="knoepfe">
+					{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title="Diashow"><Symbol name="diashow" groesse={18} /><span class="text">Diashow</span></button>{/if}
 					<button class="knopf" onclick={zusammenOeffnen}><Symbol name="zusammen" groesse={16} /> Ist dieselbe wie …</button>
 					<button class="knopf" onclick={verstecken}><Symbol name="auge" groesse={16} /> {person.versteckt ? 'Wieder zeigen' : 'Verstecken'}</button>
 				</div>
@@ -100,7 +102,7 @@
 	{/if}
 </main>
 
-<Betrachter {medien} bind:index={offen} />
+<Betrachter {medien} bind:index={offen} bind:diashowAb={dia} />
 
 {#if person}
 	<Dialog titel="Mit wem zusammenführen?" bind:offen={zusammenOffen}>

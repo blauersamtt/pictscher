@@ -29,8 +29,14 @@ RUN npm ci --omit=dev --workspace server --include-workspace-root --no-audit --n
 # ── 3. Laufzeit ──
 FROM node:24-bookworm-slim
 # ffmpeg: Videos; perl: exiftool (Metadaten); tini: sauberes Beenden
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg perl tini ca-certificates \
+# Grafiktreiber (nur amd64): Intel QuickSync (iHD) und AMD (Mesa), damit Videos nicht den Prozessor belasten
+RUN treiber=""; \
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+      sed -i 's/^Components: main$/Components: main non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources; \
+      treiber="intel-media-va-driver-non-free mesa-va-drivers"; \
+    fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg perl tini ca-certificates $treiber \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
