@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Zerokool from '../../lib/Zerokool.svelte';
 	import { onMount } from 'svelte';
 	import { get, post } from '../../lib/api';
 	import { t } from '../../lib/sprache.svelte';
@@ -133,7 +134,7 @@
 			<button class="knopf haupt gross" onclick={() => (location.href = '/')}>{t('Zu meinen Fotos')}</button>
 		{/if}
 	</div>
-	<p class="leise klein fuss">{t('Ein zerokool-Projekt')}</p>
+	<div class="fuss"><Zerokool /></div>
 </main>
 
 <style>
