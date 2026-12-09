@@ -1,4 +1,7 @@
 # Prüft die Android-App und baut eine APK zum Herunterladen (unter "Artifacts" im Lauf).
+# Jede APK ist mit demselben Schlüssel signiert und hat eine höhere Versionsnummer,
+# darum lässt sie sich über die vorherige installieren (Update, Daten bleiben).
+# Bei einer neu veröffentlichten Version wird die APK an die Version auf GitHub angehängt.
 name: Android-App
 
 on:
@@ -7,9 +10,11 @@ on:
     paths: ['app/**', '.github/workflows/app.yml']
   pull_request:
     paths: ['app/**', '.github/workflows/app.yml']
+  release:
+    types: [published]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   app:
@@ -30,8 +35,28 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - run: flutter build apk --release
+      - name: Signaturschlüssel bereitstellen
+        env:
+          SCHLUESSEL: ${{ secrets.PZ_SIGNATUR_SCHLUESSEL }}
+        run: |
+          if [ -z "$SCHLUESSEL" ]; then
+            echo "::warning::Kein Signaturschlüssel hinterlegt: diese APK lässt sich nicht als Update installieren."
+          else
+            echo "$SCHLUESSEL" | base64 -d > "$RUNNER_TEMP/pictscher.jks"
+            echo "PZ_SIGNATUR_DATEI=$RUNNER_TEMP/pictscher.jks" >> "$GITHUB_ENV"
+          fi
+      # Versionsnummer für Android: steigt mit jedem Lauf, damit jede APK neuer ist als die letzte
+      - run: flutter build apk --release --build-number=$((1000 + ${{ github.run_number }}))
+        env:
+          PZ_SIGNATUR_PASSWORT: ${{ secrets.PZ_SIGNATUR_PASSWORT }}
+          PZ_SIGNATUR_ALIAS: pictscher
+      - run: cp build/app/outputs/flutter-apk/app-release.apk "build/pictscher-$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//').apk"
       - uses: actions/upload-artifact@v4
         with:
           name: pictscher-apk
-          path: app/build/app/outputs/flutter-apk/app-release.apk
+          path: app/build/pictscher-*.apk
+      - name: An die Version auf GitHub anhängen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF_NAME}" build/pictscher-*.apk --clobber
