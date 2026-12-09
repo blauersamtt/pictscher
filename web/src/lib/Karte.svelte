@@ -1,13 +1,18 @@
 <script lang="ts">
 	import 'leaflet/dist/leaflet.css';
 	import 'leaflet.markercluster/dist/MarkerCluster.css';
+	import 'maplibre-gl/dist/maplibre-gl.css';
+	// Der Hintergrund-Helfer der Vektorkarte, von Vite als eigene Datei gebaut
+	import kartenWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 	import { onMount } from 'svelte';
 	import { vorschauUrl } from './api';
 
 	/**
 	 * Karte mit allen Fotos, die GPS haben. Nahe Fotos werden zu Gruppen zusammengefasst;
 	 * Klick auf eine Gruppe zoomt hinein, Klick auf ein Foto öffnet es.
-	 * Kartenkacheln: OpenStreetMap (nur die Kacheln kommen aus dem Internet, keine Fotos gehen hinaus).
+	 * Kartenkacheln: OpenFreeMap (Vektorkarte aus OpenStreetMap-Daten; nur die Karte kommt aus dem
+	 * Internet, keine Fotos gehen hinaus). Weil die Beschriftung erst im Browser entsteht, stehen Orte
+	 * in der gewählten Sprache da und nicht in jeder Landesschrift.
 	 */
 	let { punkte, oeffnen }: { punkte: [string, number, number][]; oeffnen: (id: string) => void } = $props();
 
@@ -20,12 +25,18 @@
 			const L = (await import('leaflet')).default;
 			(window as unknown as { L: typeof L }).L = L;
 			await import('leaflet.markercluster');
+			(await import('maplibre-gl')).setWorkerUrl(kartenWorker);
+			await import('@maplibre/maplibre-gl-leaflet');
 			if (aus || !el) return;
-			karte = L.map(el, { zoomControl: true, worldCopyJump: true }).setView([46.8, 8.2], 7);
-			L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-				maxZoom: 19,
-				attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+			karte = L.map(el, { zoomControl: true, worldCopyJump: true, maxZoom: 19 }).setView([46.8, 8.2], 7);
+			const grund = L.maplibreGL({
+				style: 'https://tiles.openfreemap.org/styles/liberty',
+				attributionControl: false
 			}).addTo(karte);
+			karte.attributionControl.addAttribution(
+				'<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+			);
+			sprachePassen(grund.getMaplibreMap());
 
 			const gruppe = L.markerClusterGroup({
 				showCoverageOnHover: false,
@@ -55,6 +66,25 @@
 			karte?.remove();
 		};
 	});
+
+	/**
+	 * Ortsnamen in der Sprache der Oberfläche: name:de (bzw. fr/en), sonst der lateinische Name,
+	 * erst zuletzt der Name in der Landesschrift.
+	 */
+	function sprachePassen(m: import('maplibre-gl').Map) {
+		const lang = (document.documentElement.lang || 'de').slice(0, 2);
+		const ausdruck: import('maplibre-gl').ExpressionSpecification = ['coalesce', ['get', `name:${lang}`], ['get', 'name:latin'], ['get', 'name_int'], ['get', 'name']];
+		const anpassen = () => {
+			for (const l of m.getStyle()?.layers ?? []) {
+				if (l.type !== 'symbol') continue;
+				const feld = m.getLayoutProperty(l.id, 'text-field');
+				// Nur Beschriftungen mit Namen anfassen, keine Hausnummern oder Strassennummern
+				if (feld && JSON.stringify(feld).includes('name')) m.setLayoutProperty(l.id, 'text-field', ausdruck);
+			}
+		};
+		if (m.isStyleLoaded()) anpassen();
+		else m.once('style.load', anpassen);
+	}
 </script>
 
 <div class="karte" bind:this={el}></div>

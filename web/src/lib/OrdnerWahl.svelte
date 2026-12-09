@@ -3,13 +3,14 @@
 	import Dialog from './Dialog.svelte';
 	import Symbol from './Symbol.svelte';
 	import type { Krume } from './typen';
+	import { bereichName, t } from './sprache.svelte';
 	import { fehlerMelden, zustand } from './zustand.svelte';
 
 	/** "Wohin?"-Dialog: durch die Ordner klicken und einen auswählen (für Verschieben). */
 	let {
 		offen = $bindable(false),
-		titel = 'Verschieben nach …',
-		knopf = 'Hierhin verschieben',
+		titel,
+		knopf,
 		ausser = null,
 		gewaehlt
 	}: { offen?: boolean; titel?: string; knopf?: string; ausser?: string | null; gewaehlt: (id: string, name: string) => void } = $props();
@@ -30,7 +31,7 @@
 	function zeigeWurzel() {
 		pfad = [];
 		stufe = 0;
-		liste = zustand.bereiche.filter((b) => b.stufe >= 2).map((b) => ({ id: b.ordnerId, name: b.name, hatKinder: true }));
+		liste = zustand.bereiche.filter((b) => b.stufe >= 2).map((b) => ({ id: b.ordnerId, name: bereichName(b), hatKinder: true }));
 	}
 
 	async function oeffne(e: Eintrag) {
@@ -55,11 +56,12 @@
 	}
 
 	const aktuell = $derived(pfad.at(-1));
+	const knopfText = $derived(knopf ?? t('Hierhin verschieben'));
 </script>
 
-<Dialog bind:offen {titel} breite={520}>
+<Dialog bind:offen titel={titel ?? t('Verschieben nach …')} breite={520}>
 	<nav class="pfad">
-		<button class="krume" onclick={() => zurueck(-1)}>Bereiche</button>
+		<button class="krume" onclick={() => zurueck(-1)}>{t('Bereiche')}</button>
 		{#each pfad as k, i (k.id)}
 			<span class="leise">/</span>
 			<button class="krume" onclick={() => zurueck(i)} disabled={i === pfad.length - 1}>{k.name}</button>
@@ -73,18 +75,18 @@
 				<Symbol name="rechts" groesse={16} />
 			</button>
 		{:else}
-			<p class="leise leer">{pfad.length ? 'Keine Unterordner.' : 'Kein Bereich, in den du verschieben darfst.'}</p>
+			<p class="leise leer">{pfad.length ? t('Keine Unterordner.') : t('Kein Bereich, in den du verschieben darfst.')}</p>
 		{/each}
 	</div>
 	{#snippet aktionen()}
-		<button class="knopf" onclick={() => (offen = false)}>Abbrechen</button>
+		<button class="knopf" onclick={() => (offen = false)}>{t('Abbrechen')}</button>
 		<button
 			class="knopf haupt"
 			disabled={!aktuell || stufe < 2}
 			onclick={() => {
 				if (aktuell) gewaehlt(aktuell.id, aktuell.name);
 				offen = false;
-			}}>{aktuell ? `${knopf}: ${aktuell.name}` : knopf}</button
+			}}>{aktuell ? `${knopfText}: ${aktuell.name}` : knopfText}</button
 		>
 	{/snippet}
 </Dialog>

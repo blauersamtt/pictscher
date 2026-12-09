@@ -1,3 +1,4 @@
+import { t } from './sprache.svelte';
 import { geaendert } from './zustand.svelte';
 
 /**
@@ -66,14 +67,14 @@ function senden(a: Auftrag): Promise<void> {
 				}
 			} catch {
 				a.status = 'fehler';
-				a.meldung = `Fehler ${xhr.status}`;
+				a.meldung = t('Fehler {status}', { status: xhr.status });
 			}
 			a.geladen = a.datei.size;
 			fertig();
 		};
 		xhr.onerror = () => {
 			a.status = 'fehler';
-			a.meldung = 'Verbindung unterbrochen.';
+			a.meldung = t('Verbindung unterbrochen.');
 			fertig();
 		};
 		xhr.send(form);

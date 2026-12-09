@@ -8,7 +8,9 @@
 	import { onMount } from 'svelte';
 	import { ApiFehler, beiAbmeldungAufrufen, get } from '../lib/api';
 	import Hochladeleiste from '../lib/Hochladeleiste.svelte';
+	import Kontextmenue from '../lib/Kontextmenue.svelte';
 	import Seitenleiste from '../lib/Seitenleiste.svelte';
+	import { t } from '../lib/sprache.svelte';
 	import Symbol from '../lib/Symbol.svelte';
 	import { raumnavigationStarten, tvAnsichtAnwenden } from '../lib/raumnavigation';
 	import type { Benutzer } from '../lib/typen';
@@ -68,12 +70,12 @@
 {#if fehler}
 	<main class="mitte">
 		<img src="/mark.svg" alt="" width="56" height="56" />
-		<h2>Pictscher antwortet nicht</h2>
+		<h2>{t('Pictscher antwortet nicht')}</h2>
 		<p class="leise">{fehler}</p>
-		<button class="knopf" onclick={pruefen}>Nochmals versuchen</button>
+		<button class="knopf" onclick={pruefen}>{t('Nochmals versuchen')}</button>
 	</main>
 {:else if !bereit}
-	<main class="mitte"><img class="pulsiert" src="/mark.svg" alt="Lädt" width="48" height="48" /></main>
+	<main class="mitte"><img class="pulsiert" src="/mark.svg" alt={t('Lädt')} width="48" height="48" /></main>
 {:else if offeneSeite || !zustand.benutzer}
 	{@render children()}
 {:else}
@@ -81,7 +83,7 @@
 		<Seitenleiste bind:offen={menue} />
 		<div class="hauptbereich">
 			<header class="mobil">
-				<button class="knopf still rund" onclick={() => (menue = true)} aria-label="Menü"><Symbol name="menue" /></button>
+				<button class="knopf still rund" onclick={() => (menue = true)} aria-label={t('Menü')}><Symbol name="menue" /></button>
 				<a href="/" class="mobil-logo"><img src="/mark.svg" alt="" width="24" height="24" />pictscher</a>
 			</header>
 			{@render children()}
@@ -89,6 +91,8 @@
 	</div>
 	<Hochladeleiste />
 {/if}
+
+<Kontextmenue />
 
 <div class="meldungen" aria-live="polite">
 	{#each meldungen as m (m.id)}

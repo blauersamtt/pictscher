@@ -3,6 +3,7 @@
 	import Betrachter from '../../lib/Betrachter.svelte';
 	import { anzahl, datumZeit } from '../../lib/format';
 	import Fotoraster from '../../lib/Fotoraster.svelte';
+	import { t } from '../../lib/sprache.svelte';
 	import type { MediumKurz } from '../../lib/typen';
 	import { fehlerMelden, geaendert, melden, zustand } from '../../lib/zustand.svelte';
 
@@ -38,7 +39,7 @@
 		if (!gewaehlt.length) return;
 		try {
 			const r = await post<{ anzahl: number }>('/medien/loeschen', { ids: gewaehlt });
-			melden(`${anzahl(r.anzahl, 'Foto', 'Fotos')} im Papierkorb.`);
+			melden(t('{anzahl} im Papierkorb.', { anzahl: anzahl(r.anzahl, 'Foto', 'Fotos') }));
 			geaendert();
 		} catch (f) {
 			fehlerMelden(f);
@@ -46,23 +47,23 @@
 	}
 </script>
 
-<svelte:head><title>Duplikate · pictscher</title></svelte:head>
+<svelte:head><title>{t('Duplikate')} · pictscher</title></svelte:head>
 
 <main>
 	<header>
 		<div>
-			<h1>Duplikate</h1>
-			<p class="leise">Gleiche Dateien und fast gleiche Fotos. Was du auswählst, kommt in den Papierkorb.</p>
+			<h1>{t('Duplikate')}</h1>
+			<p class="leise">{t('Gleiche Dateien und fast gleiche Fotos. Was du auswählst, kommt in den Papierkorb.')}</p>
 		</div>
 		{#if gewaehlt.length}
-			<button class="knopf haupt" onclick={wegraeumen}>{anzahl(gewaehlt.length, 'Foto', 'Fotos')} wegräumen</button>
+			<button class="knopf haupt" onclick={wegraeumen}>{t('{anzahl} wegräumen', { anzahl: anzahl(gewaehlt.length, 'Foto', 'Fotos') })}</button>
 		{/if}
 	</header>
 
 	{#each gruppen as g, gi (g.medien.map((m) => m.id).join())}
 		<section>
 			<h2>
-				{g.art === 'gleich' ? 'Gleiche Datei' : 'Fast gleich'}
+				{g.art === 'gleich' ? t('Gleiche Datei') : t('Fast gleich')}
 				<span class="leise">· {anzahl(g.medien.length, 'Foto', 'Fotos')}{g.medien[0]?.aufgenommen_am ? ` · ${datumZeit(g.medien[0].aufgenommen_am)}` : ''}</span>
 			</h2>
 			<Fotoraster medien={g.medien} bind:auswahl={auswahl[gi]} auswaehlen oeffnen={(i) => (offen = { gruppe: gi, index: i })} />
@@ -71,8 +72,8 @@
 
 	{#if geladen && !gruppen.length}
 		<div class="leer">
-			<h2>Keine Duplikate gefunden</h2>
-			<p class="leise">Fast gleiche Fotos erkennt Pictscher, sobald die KI sie angeschaut hat.</p>
+			<h2>{t('Keine Duplikate gefunden')}</h2>
+			<p class="leise">{t('Fast gleiche Fotos erkennt Pictscher, sobald die KI sie angeschaut hat.')}</p>
 		</div>
 	{/if}
 </main>
