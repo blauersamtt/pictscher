@@ -3,6 +3,7 @@
  * Läuft nur, wenn PZ_TEST_DATENBANK_URL gesetzt ist (z. B. postgres://pictscher:pictscher@localhost:5433/pictscher_test).
  * Die Test-Datenbank wird dabei jedes Mal neu angelegt.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -159,12 +160,33 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     expect(await existiert('Benutzer/Noah/Ferien/Tag 1/b.jpg')).toBe(true);
 
     const nochmal = await hochladen(ferien, [{ name: 'kopie.jpg', inhalt: bild(1) }]);
-    expect(nochmal.daten.ergebnisse[0].status).toBe('duplikat');
+    expect(nochmal.daten.ergebnisse[0]).toMatchObject({ status: 'duplikat', id: r.daten.ergebnisse[0].id });
     expect(await existiert('Benutzer/Noah/Ferien/kopie.jpg')).toBe(false);
 
     const { daten } = await holen(`/ordner/${ferien}`);
     expect(daten.medien).toHaveLength(1);
     expect(daten.unterordner).toEqual([expect.objectContaining({ name: 'Tag 1', anzahl: 1 })]);
+
+    // Die App fragt vor dem Löschen auf dem Handy, ob der Inhalt sicher auf dem NAS liegt
+    const abdruck = crypto.createHash('sha1').update(bild(1)).digest('hex');
+    const fremd = 'f'.repeat(40);
+    const a = await senden('/medien/abdruecke', { abdruecke: [abdruck.toUpperCase(), fremd] });
+    expect(a.daten.vorhanden).toEqual({ [abdruck]: r.daten.ergebnisse[0].id });
+    expect((await senden('/medien/abdruecke', { abdruecke: ['kaputt'] })).status).toBe(400);
+
+    // Zeitleiste seitenweise (auch Fotos ohne Datum): jedes Foto genau einmal
+    const alle = (await holen('/zeitleiste?anzahl=1000')).daten.medien.map((m: any) => m.id);
+    const gesehen: string[] = [];
+    let letztes: any = null;
+    for (let i = 0; i < 20; i++) {
+      const q = letztes ? `&vor=${encodeURIComponent(letztes.aufgenommen_am ?? '0001-01-01T00:00:00.000Z')}&vorId=${letztes.id}` : '';
+      const seite = (await holen(`/zeitleiste?anzahl=1${q}`)).daten;
+      if (seite.medien.length === 0) break;
+      gesehen.push(seite.medien[0].id);
+      letztes = seite.medien[0];
+    }
+    expect(gesehen).toEqual(alle);
+    expect(alle.length).toBeGreaterThan(1);
   });
 
   it('benennt um und verschiebt, auf der Festplatte genau gleich', async () => {

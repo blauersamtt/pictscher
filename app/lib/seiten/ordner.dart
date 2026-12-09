@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
+import '../galerie/eintrag.dart';
+import '../galerie/handy_alben.dart';
 import '../modelle.dart';
 import '../ui.dart';
 import 'betrachter.dart';
@@ -51,40 +53,53 @@ class _BereicheSeiteState extends State<BereicheSeite> {
       body: FutureBuilder<List<Bereich>>(
         future: _laden,
         builder: (context, s) {
-          if (s.hasError) {
-            return FehlerHinweis(meldung: '${s.error}', nochmal: () => setState(() => _laden = _holen()));
-          }
-          if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          final bereiche = s.data!;
+          final bereiche = s.data ?? const <Bereich>[];
           return RefreshIndicator(
             onRefresh: () async {
               final neu = _holen();
               setState(() => _laden = neu);
-              await neu;
+              await neu.catchError((_) => <Bereich>[]);
             },
-            child: ListView.separated(
+            child: ListView(
               padding: const EdgeInsets.all(16),
-              itemCount: bereiche.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, i) {
-                final b = bereiche[i];
-                return Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    leading: Icon(_symbole[b.art] ?? Icons.folder_outlined),
-                    title: Text(b.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text(switch (b.art) {
-                      'eigen' => 'Nur für dich',
-                      'familie' => 'Für alle im Haushalt',
-                      'extern' => b.stufe >= bearbeiten ? 'Eingebundener Ordner' : 'Eingebundener Ordner, nur ansehen',
-                      _ => b.von == null ? 'Mit dir geteilt' : 'Von ${b.von} geteilt',
-                    }),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push(
-                        context, MaterialPageRoute(builder: (_) => OrdnerSeite(id: b.ordnerId, name: b.name))),
-                  ),
-                );
-              },
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Text('Auf dem NAS',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                ),
+                if (s.hasError)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.cloud_off_outlined),
+                      title: Text('${s.error}'),
+                      trailing: TextButton(
+                          onPressed: () => setState(() => _laden = _holen()), child: const Text('Nochmal')),
+                    ),
+                  )
+                else if (!s.hasData)
+                  const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
+                else
+                  for (final b in bereiche)
+                    Card(
+                      clipBehavior: Clip.antiAlias,
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        leading: Icon(_symbole[b.art] ?? Icons.folder_outlined),
+                        title: Text(b.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: Text(switch (b.art) {
+                          'eigen' => 'Nur für dich',
+                          'familie' => 'Für alle im Haushalt',
+                          'extern' => b.stufe >= bearbeiten ? 'Eingebundener Ordner' : 'Eingebundener Ordner, nur ansehen',
+                          _ => b.von == null ? 'Mit dir geteilt' : 'Von ${b.von} geteilt',
+                        }),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                            context, MaterialPageRoute(builder: (_) => OrdnerSeite(id: b.ordnerId, name: b.name))),
+                      ),
+                    ),
+                const HandyAlbenAbschnitt(),
+              ],
             ),
           );
         },
@@ -217,7 +232,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
       try {
         final r = await api.hochladen(widget.id, File(dateien[i].path), dateien[i].name);
         if (r.status == 'neu') neu++;
-        if (r.status == 'doppelt') doppelt++;
+        if (r.status == 'duplikat') doppelt++;
         if (r.status == 'uebersprungen') fehler++;
       } catch (_) {
         fehler++;
@@ -236,7 +251,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
   void _oeffnen(Medium m) {
     final medien = _inhalt!.medien;
     Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
-      builder: (_) => Betrachter(medien: medien, start: medien.indexOf(m)),
+      builder: (_) => Betrachter(eintraege: medien.map(Eintrag.vonNas).toList(), start: medien.indexOf(m)),
     ));
   }
 
@@ -346,7 +361,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
                             itemBuilder: (context, k) {
                               final m = i.medien[k];
                               return FotoKachel(
-                                medium: m,
+                                eintrag: Eintrag.vonNas(m),
                                 gewaehlt: _waehlen ? _auswahl.contains(m.id) : null,
                                 onTap: () => _waehlen
                                     ? setState(() => _auswahl.contains(m.id) ? _auswahl.remove(m.id) : _auswahl.add(m.id))

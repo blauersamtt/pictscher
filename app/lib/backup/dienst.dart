@@ -180,12 +180,12 @@ class BackupDienst {
         try {
           final r = await api.hochladen(wahl.zielId ?? eigen.ordnerId, datei, name, relpfad: relpfad);
           if (r.status == 'neu') neu++;
-          if (r.status == 'doppelt') doppelt++;
+          if (r.status == 'duplikat') doppelt++;
           if (r.status == 'uebersprungen') {
             fehler++;
             letzterFehler = '$name: ${r.grund ?? 'übersprungen'}';
           } else {
-            await Speicher.gesichertMerken(asset.id);
+            await Speicher.gesichertMerken(asset.id, r.id);
           }
         } on ApiFehler catch (f) {
           if (f.code == 'offline' || f.abgemeldet) {

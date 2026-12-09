@@ -37,8 +37,9 @@
 			const letztes = medien.at(-1);
 			const q = new URLSearchParams({ anzahl: '300' });
 			if (favoriten) q.set('favoriten', '1');
-			if (letztes?.aufgenommen_am) {
-				q.set('vor', letztes.aufgenommen_am);
+			if (letztes) {
+				// Fotos ohne Datum kommen am Schluss; der Server zählt sie als «Jahr 1»
+				q.set('vor', letztes.aufgenommen_am ?? '0001-01-01T00:00:00.000Z');
 				q.set('vorId', letztes.id);
 			}
 			const r = await get<{ medien: MediumKurz[]; mehr: boolean }>(`/zeitleiste?${q}`);
