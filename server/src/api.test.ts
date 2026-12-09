@@ -303,7 +303,21 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     await anfrage('PUT', `/bereiche/${r.daten.id}/ausgeblendet`, admin, { aus: false });
 
     await hochladen(r.daten.id, [{ name: 'fest.jpg', inhalt: bild(233) }]);
+    // Umbenennen: echter Ordner bekommt den neuen Namen, die Fotos bleiben
+    expect((await anfrage('PATCH', `/ordner/${r.daten.id}`, admin, { name: 'Familie' })).status).toBe(409);
+    expect((await anfrage('PATCH', `/ordner/${r.daten.id}`, admin, { name: 'Hochzeit 2026' })).status).toBe(200);
+    expect(await existiert('Hochzeit')).toBe(false);
+    expect(await existiert('Hochzeit 2026/fest.jpg')).toBe(true);
+    bereiche = (await holen('/bereiche')).daten.bereiche;
+    expect(bereiche.find((x: any) => x.ordnerId === r.daten.id).name).toBe('Hochzeit 2026');
+    expect((await holen(`/ordner/${r.daten.id}`)).daten.medien.length).toBe(1);
+    expect((await anfrage('PATCH', `/ordner/${r.daten.id}`, mia, { name: 'Fremd' })).status).toBe(404);
     expect((await anfrage('DELETE', `/hauptordner/${r.daten.id}`, admin)).status).toBe(409);
+    // «Familie» lässt sich umbenennen und wieder zurück
+    expect((await anfrage('PATCH', `/ordner/${familie}`, admin, { name: 'Familie Muster' })).status).toBe(200);
+    expect(await existiert('Familie Muster')).toBe(true);
+    expect((await anfrage('PATCH', `/ordner/${familie}`, admin, { name: 'Familie' })).status).toBe(200);
+    expect(await existiert('Familie')).toBe(true);
     expect((await anfrage('DELETE', `/hauptordner/${familie}`, admin)).status).toBe(400);
     const leer = await senden('/hauptordner', { name: 'Leer' });
     expect((await anfrage('DELETE', `/hauptordner/${leer.daten.id}`, admin)).status).toBe(200);

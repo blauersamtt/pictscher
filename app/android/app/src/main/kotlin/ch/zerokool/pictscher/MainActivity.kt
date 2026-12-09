@@ -31,6 +31,11 @@ class MainActivity : FlutterActivity() {
                     "bearbeiten" -> result.success(
                         bearbeiten(call.argument<String>("id") ?: "", call.argument<Boolean>("video") == true)
                     )
+                    // Webseite im Browser öffnen (z. B. zerokool.ch)
+                    "link" -> result.success(try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(call.argument<String>("url"))))
+                        true
+                    } catch (e: Exception) { false })
                     else -> result.notImplemented()
                 }
             }

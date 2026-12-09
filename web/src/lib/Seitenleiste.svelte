@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { loeschen, post, put } from './api';
+	import { loeschen, patch, post, put } from './api';
 	import Dialog from './Dialog.svelte';
 	import { menueZeigen } from './rechtsklick.svelte';
 	import Symbol, { type SymbolName } from './Symbol.svelte';
@@ -79,6 +79,24 @@
 		}
 	}
 
+	// ── Hauptordner umbenennen ──
+	let umbenennenIn = $state<Bereich | null>(null);
+	let umbenennenName = $state('');
+	let umbenennenOffen = $state(false);
+
+	async function hauptordnerUmbenennen(e: SubmitEvent) {
+		e.preventDefault();
+		if (!umbenennenIn) return;
+		try {
+			await patch(`/ordner/${umbenennenIn.ordnerId}`, { name: umbenennenName.trim() });
+			umbenennenOffen = false;
+			await bereicheLaden();
+			geaendert();
+		} catch (f) {
+			fehlerMelden(f);
+		}
+	}
+
 	function bereichMenue(e: MouseEvent, b: Bereich) {
 		menueZeigen(e, [
 			{ text: t('Öffnen'), symbol: 'oeffnen', aktion: () => goto(`/ordner/${b.ordnerId}`) },
@@ -89,6 +107,15 @@
 					neuName = '';
 					neuIn = b;
 					neuOffen = true;
+				}
+			},
+			(b.art === 'gemeinsam' || b.art === 'familie') && b.stufe >= 3 && {
+				text: t('Umbenennen'),
+				symbol: 'umbenennen',
+				aktion: () => {
+					umbenennenName = b.name;
+					umbenennenIn = b;
+					umbenennenOffen = true;
 				}
 			},
 			{ text: t('Als ZIP herunterladen'), symbol: 'herunterladen', href: `/api/ordner/${b.ordnerId}/zip`, download: true },
@@ -225,6 +252,18 @@
 	{#snippet aktionen()}
 		<button class="knopf" onclick={() => (neuOffen = false)}>{t('Abbrechen')}</button>
 		<button class="knopf haupt" form="neuInBereich">{t('Anlegen')}</button>
+	{/snippet}
+</Dialog>
+
+<Dialog bind:offen={umbenennenOffen} titel={t('Hauptordner umbenennen')}>
+	<form id="hauptUmbenennen" onsubmit={hauptordnerUmbenennen}>
+		<!-- svelte-ignore a11y_autofocus -->
+		<input class="eingabe" bind:value={umbenennenName} placeholder={t('Name')} required autofocus maxlength="200" />
+	</form>
+	<p class="leise klein">{t('Der Ordner auf dem NAS bekommt den neuen Namen. Fotos, Freigaben und Gesichter bleiben.')}</p>
+	{#snippet aktionen()}
+		<button class="knopf" onclick={() => (umbenennenOffen = false)}>{t('Abbrechen')}</button>
+		<button class="knopf haupt" form="hauptUmbenennen">{t('Umbenennen')}</button>
 	{/snippet}
 </Dialog>
 
