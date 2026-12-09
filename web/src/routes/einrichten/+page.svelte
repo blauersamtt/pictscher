@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { get, post } from '../../lib/api';
+	import { t } from '../../lib/sprache.svelte';
 
 	/**
 	 * Der Einrichtungs-Assistent beim allerersten Start:
@@ -42,9 +43,9 @@
 	function kontoWeiter(e: SubmitEvent) {
 		e.preventDefault();
 		fehler = '';
-		if (passwort.length < 8) fehler = 'Das Passwort braucht mindestens 8 Zeichen.';
-		else if (passwort !== passwort2) fehler = 'Die beiden Passwörter sind nicht gleich.';
-		else if (!/^[a-z0-9][a-z0-9._-]{1,31}$/.test(benutzername)) fehler = 'Benutzername: 2–32 Zeichen, nur a–z, 0–9, Punkt, Strich und Unterstrich.';
+		if (passwort.length < 8) fehler = t('Das Passwort braucht mindestens 8 Zeichen.');
+		else if (passwort !== passwort2) fehler = t('Die beiden Passwörter sind nicht gleich.');
+		else if (!/^[a-z0-9][a-z0-9._-]{1,31}$/.test(benutzername)) fehler = t('Benutzername: 2–32 Zeichen, nur a–z, 0–9, Punkt, Strich und Unterstrich.');
 		else schritt = 3;
 	}
 
@@ -63,76 +64,76 @@
 	}
 </script>
 
-<svelte:head><title>Einrichten · pictscher</title></svelte:head>
+<svelte:head><title>{t('Einrichten')} · pictscher</title></svelte:head>
 
 <main>
 	<div class="karte panel">
-		<ol class="punkte" aria-label="Schritt {schritt} von 4">
+		<ol class="punkte" aria-label={t('Schritt {i} von {n}', { i: schritt, n: 4 })}>
 			{#each [1, 2, 3, 4] as s (s)}<li class:an={s <= schritt}></li>{/each}
 		</ol>
 
 		{#if schritt === 1}
 			<img src="/mark.svg" alt="" width="64" height="64" class="marke" />
-			<h1>Willkommen bei pictscher</h1>
-			<p>Deine Fotos, in echten Ordnern, auf deinem NAS. Was du hier anlegst, verschiebst oder umbenennst, passiert genau so auch auf der Festplatte.</p>
+			<h1>{t('Willkommen bei pictscher')}</h1>
+			<p>{t('Deine Fotos, in echten Ordnern, auf deinem NAS. Was du hier anlegst, verschiebst oder umbenennst, passiert genau so auch auf der Festplatte.')}</p>
 			<div class="hinweis">
-				<b>So ist es aufgebaut</b>
+				<b>{t('So ist es aufgebaut')}</b>
 				<ul>
-					<li><span class="mono">Benutzer/&lt;Name&gt;</span> – dein privater Bereich</li>
-					<li><span class="mono">Familie</span> – für alle, die du einlädst</li>
-					<li>Weitere Ordner (z. B. ein altes Fotoarchiv) kannst du später einbinden.</li>
+					<li><span class="mono">Benutzer/&lt;Name&gt;</span> – {t('dein privater Bereich')}</li>
+					<li><span class="mono">Familie</span> – {t('für alle, die du einlädst')}</li>
+					<li>{t('Weitere Ordner (z. B. ein altes Fotoarchiv) kannst du später einbinden.')}</li>
 				</ul>
-				{#if bibliothek}<p class="leise klein">Speicherort im Container: <span class="mono">{bibliothek}</span></p>{/if}
+				{#if bibliothek}<p class="leise klein">{t('Speicherort im Container:')} <span class="mono">{bibliothek}</span></p>{/if}
 			</div>
-			<button class="knopf haupt gross" onclick={() => (schritt = 2)}>Los geht's</button>
+			<button class="knopf haupt gross" onclick={() => (schritt = 2)}>{t("Los geht's")}</button>
 		{:else if schritt === 2}
-			<h1>Dein Konto</h1>
-			<p class="leise">Du wirst Admin: Du kannst später weitere Personen einladen und Ordner einbinden.</p>
+			<h1>{t('Dein Konto')}</h1>
+			<p class="leise">{t('Du wirst Admin: Du kannst später weitere Personen einladen und Ordner einbinden.')}</p>
 			<form onsubmit={kontoWeiter}>
-				<label class="feld"><span>Dein Name</span><input class="eingabe" bind:value={anzeigename} required maxlength="80" placeholder="z. B. Noah" /></label>
+				<label class="feld"><span>{t('Dein Name')}</span><input class="eingabe" bind:value={anzeigename} required maxlength="80" placeholder={t('z. B. Noah')} /></label>
 				<label class="feld">
-					<span>Benutzername</span>
+					<span>{t('Benutzername')}</span>
 					<input class="eingabe mono" bind:value={benutzername} oninput={() => (benutzernameAngepasst = true)} required autocapitalize="none" />
-					<small>Zum Anmelden. Klein geschrieben, ohne Leerzeichen.</small>
+					<small>{t('Zum Anmelden. Klein geschrieben, ohne Leerzeichen.')}</small>
 				</label>
-				<label class="feld"><span>Passwort</span><input class="eingabe" type="password" bind:value={passwort} required autocomplete="new-password" /></label>
-				<label class="feld"><span>Passwort wiederholen</span><input class="eingabe" type="password" bind:value={passwort2} required autocomplete="new-password" /></label>
+				<label class="feld"><span>{t('Passwort')}</span><input class="eingabe" type="password" bind:value={passwort} required autocomplete="new-password" /></label>
+				<label class="feld"><span>{t('Passwort wiederholen')}</span><input class="eingabe" type="password" bind:value={passwort2} required autocomplete="new-password" /></label>
 				{#if fehler}<p class="fehlertext">{fehler}</p>{/if}
 				<div class="knoepfe">
-					<button type="button" class="knopf" onclick={() => (schritt = 1)}>Zurück</button>
-					<button class="knopf haupt">Weiter</button>
+					<button type="button" class="knopf" onclick={() => (schritt = 1)}>{t('Zurück')}</button>
+					<button class="knopf haupt">{t('Weiter')}</button>
 				</div>
 			</form>
 		{:else if schritt === 3}
-			<h1>Erreichbarkeit</h1>
+			<h1>{t('Erreichbarkeit')}</h1>
 			<p class="leise">
-				Pictscher ist nur in deinem Heimnetz und über ein VPN wie Tailscale erreichbar, nie offen im Internet. Diese Adressen braucht später die Handy-App.
+				{t('Pictscher ist nur in deinem Heimnetz und über ein VPN wie Tailscale erreichbar, nie offen im Internet. Diese Adressen braucht später die Handy-App.')}
 			</p>
 			<form onsubmit={einrichten}>
 				<label class="feld">
-					<span>Adresse im Heimnetz</span>
+					<span>{t('Adresse im Heimnetz')}</span>
 					<input class="eingabe mono" bind:value={heimnetz} placeholder="http://192.168.1.10:3210" />
-					<small>So erreichst du Pictscher zu Hause.</small>
+					<small>{t('So erreichst du Pictscher zu Hause.')}</small>
 				</label>
 				<label class="feld">
-					<span>Tailscale-Adresse <span class="leise">(optional)</span></span>
+					<span>{t('Tailscale-Adresse')} <span class="leise">{t('(optional)')}</span></span>
 					<input class="eingabe mono" bind:value={tailscale} placeholder="http://nas.tailnet-name.ts.net:3210" />
-					<small>Für unterwegs. Lässt sich später in den Einstellungen ergänzen.</small>
+					<small>{t('Für unterwegs. Lässt sich später in den Einstellungen ergänzen.')}</small>
 				</label>
 				{#if fehler}<p class="fehlertext">{fehler}</p>{/if}
 				<div class="knoepfe">
-					<button type="button" class="knopf" onclick={() => (schritt = 2)}>Zurück</button>
-					<button class="knopf haupt" disabled={laeuft}>{laeuft ? 'Wird eingerichtet …' : 'Einrichten'}</button>
+					<button type="button" class="knopf" onclick={() => (schritt = 2)}>{t('Zurück')}</button>
+					<button class="knopf haupt" disabled={laeuft}>{laeuft ? t('Wird eingerichtet …') : t('Einrichten')}</button>
 				</div>
 			</form>
 		{:else}
 			<img src="/mark.svg" alt="" width="64" height="64" class="marke" />
-			<h1>Fertig, {anzeigename}!</h1>
-			<p>Pictscher ist bereit. Du kannst jetzt Fotos hochladen oder sie direkt auf dem NAS in deinen Ordner legen: Pictscher findet sie von selbst.</p>
-			<button class="knopf haupt gross" onclick={() => (location.href = '/')}>Zu meinen Fotos</button>
+			<h1>{t('Fertig, {name}!', { name: anzeigename })}</h1>
+			<p>{t('Pictscher ist bereit. Du kannst jetzt Fotos hochladen oder sie direkt auf dem NAS in deinen Ordner legen: Pictscher findet sie von selbst.')}</p>
+			<button class="knopf haupt gross" onclick={() => (location.href = '/')}>{t('Zu meinen Fotos')}</button>
 		{/if}
 	</div>
-	<p class="leise klein fuss">Ein zerokool-Projekt</p>
+	<p class="leise klein fuss">{t('Ein zerokool-Projekt')}</p>
 </main>
 
 <style>

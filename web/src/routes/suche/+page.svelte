@@ -6,6 +6,7 @@
 	import { anzahl } from '../../lib/format';
 	import Fotoraster from '../../lib/Fotoraster.svelte';
 	import PersonKachel from '../../lib/PersonKachel.svelte';
+	import { t } from '../../lib/sprache.svelte';
 	import type { MediumKurz, Person } from '../../lib/typen';
 	import { fehlerMelden } from '../../lib/zustand.svelte';
 
@@ -43,17 +44,19 @@
 	});
 </script>
 
-<svelte:head><title>{q ? `${q} · ` : ''}Suche · pictscher</title></svelte:head>
+<svelte:head><title>{q ? `${q} · ` : ''}{t('Suche')} · pictscher</title></svelte:head>
 
 <main>
 	<header>
-		<h1>{q ? `„${q}“` : 'Suche'}</h1>
-		<p class="leise">{laedt ? 'Sucht …' : q ? anzahl(medien.length, 'Treffer', 'Treffer') : ''}</p>
-		{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title="Diashow"><Symbol name="diashow" groesse={18} /><span class="text">Diashow</span></button>{/if}
+		<h1>{q ? t('„{begriff}“', { begriff: q }) : t('Suche')}</h1>
+		<p class="leise">{laedt ? t('Sucht …') : q ? anzahl(medien.length, 'Treffer', 'Treffer') : ''}</p>
+		{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title={t('Diashow')}><Symbol name="diashow" groesse={18} /><span class="text">{t('Diashow')}</span></button>{/if}
 	</header>
 
 	{#if !q}
-		<p class="leise">Tippe links oben, was auf dem Foto sein soll: „Hund am Strand“, „Geburtstagskuchen“, einen Namen, einen Ort oder Text, der auf dem Bild steht.</p>
+		<p class="leise">
+			{t('Tippe links oben, was auf dem Foto sein soll: „Hund am Strand“, „Geburtstagskuchen“, einen Namen, einen Ort oder Text, der auf dem Bild steht.')}
+		</p>
 	{/if}
 
 	{#if leute.length}
@@ -64,22 +67,24 @@
 
 	{#if medien.length}
 		{#if genau > 0 && genau < medien.length}
-			<h2>Genaue Treffer</h2>
+			<h2>{t('Genaue Treffer')}</h2>
 			<Fotoraster medien={medien.slice(0, genau)} oeffnen={(i) => (offen = i)} />
-			<h2>Ähnlich</h2>
+			<h2>{t('Ähnlich')}</h2>
 			<Fotoraster medien={medien.slice(genau)} oeffnen={(i) => (offen = genau + i)} />
 		{:else}
 			<Fotoraster {medien} oeffnen={(i) => (offen = i)} />
 		{/if}
 	{:else if q && !laedt}
 		<div class="leer">
-			<h2>Nichts gefunden</h2>
-			<p class="leise">Versuch es mit anderen Worten, auf Deutsch oder Englisch.</p>
+			<h2>{t('Nichts gefunden')}</h2>
+			<p class="leise">{t('Versuch es mit anderen Worten, auf Deutsch oder Englisch.')}</p>
 		</div>
 	{/if}
 
 	{#if kiAus && q && !laedt}
-		<p class="hinweis leise">Die Suche nach Bildinhalten braucht den KI-Dienst. Er ist gerade nicht erreichbar, darum siehst du nur Treffer nach Namen, Orten und Text.</p>
+		<p class="hinweis leise">
+			{t('Die Suche nach Bildinhalten braucht den KI-Dienst. Er ist gerade nicht erreichbar, darum siehst du nur Treffer nach Namen, Orten und Text.')}
+		</p>
 	{/if}
 </main>
 

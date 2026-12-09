@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import 'modelle.dart';
 import 'speicher.dart';
+import 'sprache.dart';
 
 class ApiFehler implements Exception {
   ApiFehler(this.meldung, {this.status, this.code});
@@ -73,7 +74,7 @@ class Api {
 
   Uri _uri(String pfad, [Map<String, String>? query]) {
     final b = basis;
-    if (b == null) throw ApiFehler('Der Server ist gerade nicht erreichbar.', code: 'offline');
+    if (b == null) throw ApiFehler(tr('Der Server ist gerade nicht erreichbar.'), code: 'offline');
     return Uri.parse('$b/api$pfad').replace(queryParameters: (query?.isEmpty ?? true) ? null : query);
   }
 
@@ -86,7 +87,7 @@ class Api {
     } catch (_) {
       // Netz gewechselt (WLAN → mobil)? Einmal neu suchen und wiederholen.
       if (nochmal && await verbindungFinden() != null) return _senden(anfrage, nochmal: false);
-      throw ApiFehler('Der Server ist gerade nicht erreichbar.', code: 'offline');
+      throw ApiFehler(tr('Der Server ist gerade nicht erreichbar.'), code: 'offline');
     }
     dynamic j;
     try {
@@ -95,7 +96,7 @@ class Api {
       j = null;
     }
     if (r.statusCode >= 400) {
-      final meldung = j is Map && j['fehler'] is String ? j['fehler'] as String : 'Fehler ${r.statusCode}';
+      final meldung = j is Map && j['fehler'] is String ? j['fehler'] as String : tr('Fehler {status}', {'status': r.statusCode});
       throw ApiFehler(meldung, status: r.statusCode, code: j is Map ? j['code'] as String? : null);
     }
     return j;
@@ -118,12 +119,12 @@ class Api {
   Future<Benutzer> anmelden(String adresse, String name, String passwort) async {
     final a = normalisieren(adresse);
     if (!await erreichbar(a, zeit: const Duration(seconds: 6))) {
-      throw ApiFehler('Unter $a antwortet kein Pictscher-Server. Stimmt die Adresse, und ist das Handy im selben Netz?');
+      throw ApiFehler(tr('Unter {adresse} antwortet kein Pictscher-Server. Stimmt die Adresse, und ist das Handy im selben Netz?', {'adresse': a}));
     }
     basis = a;
     final j = await post('/anmelden', {'benutzername': name, 'passwort': passwort, 'geraet': geraetename()});
     final token = j['token'] as String?;
-    if (token == null) throw ApiFehler('Der Server hat kein Token geschickt. Ist er auf dem neusten Stand?');
+    if (token == null) throw ApiFehler(tr('Der Server hat kein Token geschickt. Ist er auf dem neusten Stand?'));
     await speicher.anmeldungSpeichern(token, a);
     final benutzer = Benutzer.aus(j['benutzer'] as Map<String, dynamic>);
     await speicher.benutzerSpeichern(benutzer);
@@ -162,6 +163,20 @@ class Api {
 
   Future<Benutzer> ich() async => Benutzer.aus((await get('/ich'))['benutzer'] as Map<String, dynamic>);
 
+  /// Wohin das Handy-Backup geht: `Backup/<Name>`, ein Ordner pro Person.
+  /// Ältere Server kennen das noch nicht, dann wie früher `Meine Fotos/Handy`.
+  Future<({String ordnerId, String relpfad})> backupZiel() async {
+    try {
+      final j = await post('/backup/ziel', {});
+      return (ordnerId: j['ordnerId'] as String, relpfad: '');
+    } on ApiFehler catch (f) {
+      if (f.status != 404) rethrow;
+      final eigen = (await bereiche()).where((b) => b.art == 'eigen').firstOrNull;
+      if (eigen == null) throw ApiFehler(tr('Kein eigener Bereich auf dem Server gefunden.'));
+      return (ordnerId: eigen.ordnerId, relpfad: 'Handy');
+    }
+  }
+
   Future<List<Bereich>> bereiche() async {
     final j = await get('/bereiche');
     return (j['bereiche'] as List).map((e) => Bereich.aus(e as Map<String, dynamic>)).toList();
@@ -178,8 +193,9 @@ class Api {
   Future<({List<Medium> medien, bool mehr})> zeitleiste({Medium? nach, int anzahl = 200}) async {
     final j = await get('/zeitleiste', {
       'anzahl': '$anzahl',
-      if (nach?.aufgenommen != null) 'vor': nach!.aufgenommen!.toUtc().toIso8601String(),
-      if (nach?.aufgenommen != null) 'vorId': nach!.id,
+      // Fotos ohne Datum kommen am Schluss; der Server zählt sie als «Jahr 1»
+      if (nach != null) 'vor': (nach.aufgenommen?.toUtc() ?? DateTime.utc(1)).toIso8601String(),
+      if (nach != null) 'vorId': nach.id,
     });
     return (
       medien: (j['medien'] as List).map((e) => Medium.aus(e as Map<String, dynamic>)).toList(),
@@ -201,11 +217,11 @@ class Api {
   String videoUrl(String id) => '${basis ?? ''}/api/medien/$id/video';
 
   /// Lädt eine Datei hoch. [relpfad] wie "Handy/2026/12" legt Unterordner an.
-  /// Gibt den Status des Servers zurück: "neu", "doppelt" oder "uebersprungen".
-  Future<({String status, String? grund})> hochladen(String zielId, File datei, String dateiname,
+  /// Gibt den Status des Servers zurück: "neu", "duplikat" oder "uebersprungen", dazu die ID auf dem NAS.
+  Future<({String status, String? grund, String? id})> hochladen(String zielId, File datei, String dateiname,
       {String relpfad = ''}) async {
     final b = basis;
-    if (b == null) throw ApiFehler('Der Server ist gerade nicht erreichbar.', code: 'offline');
+    if (b == null) throw ApiFehler(tr('Der Server ist gerade nicht erreichbar.'), code: 'offline');
     final anfrage = http.MultipartRequest('POST', Uri.parse('$b/api/ordner/$zielId/hochladen'))
       ..headers.addAll(kopf)
       ..fields['relpfad'] = relpfad
@@ -213,10 +229,18 @@ class Api {
     final antwort = await http.Response.fromStream(await _client.send(anfrage).timeout(const Duration(minutes: 30)));
     final j = antwort.body.isEmpty ? null : jsonDecode(utf8.decode(antwort.bodyBytes));
     if (antwort.statusCode >= 400) {
-      throw ApiFehler(j is Map && j['fehler'] is String ? j['fehler'] as String : 'Fehler ${antwort.statusCode}',
+      throw ApiFehler(j is Map && j['fehler'] is String ? j['fehler'] as String : tr('Fehler {status}', {'status': antwort.statusCode}),
           status: antwort.statusCode);
     }
     final e = ((j as Map)['ergebnisse'] as List).first as Map;
-    return (status: e['status'] as String, grund: e['grund'] as String?);
+    return (status: e['status'] as String, grund: e['grund'] as String?, id: e['id'] as String?);
   }
+
+  /// Welche Fingerabdrücke (SHA-1, hex) liegen sicher auf dem NAS? Antwort: Abdruck → NAS-ID.
+  Future<Map<String, String>> abdrueckePruefen(List<String> abdruecke) async {
+    final j = await post('/medien/abdruecke', {'abdruecke': abdruecke});
+    return ((j['vorhanden'] as Map?) ?? {}).map((k, v) => MapEntry(k as String, v as String));
+  }
+
+  String originalUrl(String id) => '${basis ?? ''}/api/medien/$id/original';
 }

@@ -12,6 +12,7 @@ import {
   dateiAufnehmen, ordnerAnlegen, ordnerLoeschen, ordnerUmbenennen, ordnerVerschieben, type HochladeErgebnis,
 } from '../library/dateioperationen.js';
 import { RASTER_SPALTEN } from '../library/medium.js';
+import { ausblenden, backupZielFuer, hauptordnerAnlegen, hauptordnerEntfernen } from '../library/bibliotheken.js';
 import { ANSEHEN, BEARBEITEN, bereicheFuer, brotkrumen, ordnerMitRecht } from '../library/rechte.js';
 import { angemeldet, pruefen } from './hilfen.js';
 
@@ -21,6 +22,33 @@ export async function ordnerRouten(app: FastifyInstance): Promise<void> {
   app.get('/bereiche', async (req) => {
     const b = angemeldet(req);
     return { bereiche: await bereicheFuer(b) };
+  });
+
+  /** Neuer Hauptordner in der Seitenleiste (neben «Familie»). */
+  app.post('/hauptordner', async (req) => {
+    const b = angemeldet(req);
+    const { name, fuerAlle } = pruefen(z.object({ name: z.string(), fuerAlle: z.boolean().default(true) }), req.body);
+    return hauptordnerAnlegen(b, name, fuerAlle);
+  });
+
+  app.delete('/hauptordner/:id', async (req) => {
+    const b = angemeldet(req);
+    await hauptordnerEntfernen(b, pruefen(id, req.params).id);
+    return { ok: true };
+  });
+
+  /** Eintrag der Seitenleiste aus- oder wieder einblenden. */
+  app.put('/bereiche/:id/ausgeblendet', async (req) => {
+    const b = angemeldet(req);
+    const { aus } = pruefen(z.object({ aus: z.boolean() }), req.body);
+    await ausblenden(b, pruefen(id, req.params).id, aus);
+    return { ok: true };
+  });
+
+  /** Wohin das Handy-Backup dieser Person geht: `Backup/<Name>`, entsteht beim ersten Mal. */
+  app.post('/backup/ziel', async (req) => {
+    const b = angemeldet(req);
+    return { ordnerId: await backupZielFuer(b) };
   });
 
   /** Ein Ordner mit Unterordnern (inkl. Anzahl und 3 Vorschaubildern) und den Fotos direkt darin. */

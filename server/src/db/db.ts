@@ -17,6 +17,7 @@ export interface BenutzerTabelle {
   speicherlimit_bytes: number | null;
   erstellt_am: Generated<Date>;
   deaktiviert_am: ZeitNull;
+  ausgeblendet: Generated<string[]>;
 }
 
 export interface SitzungTabelle {
@@ -28,7 +29,7 @@ export interface SitzungTabelle {
   laeuft_ab_am: Zeit;
 }
 
-export type BibliothekArt = 'benutzer' | 'familie' | 'extern';
+export type BibliothekArt = 'benutzer' | 'familie' | 'extern' | 'gemeinsam' | 'backup';
 export interface BibliothekTabelle {
   id: Generated<string>;
   name: string;

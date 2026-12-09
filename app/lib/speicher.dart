@@ -22,7 +22,7 @@ class Regel {
       Regel(wlan: _wann(j?['wlan'] as String?, Wann.immer), mobil: _wann(j?['mobil'] as String?, Wann.laden));
 }
 
-/// Einstellung pro Handy-Album. Ohne eigenes Ziel: `Meine Fotos/Handy/Jahr/Monat`.
+/// Einstellung pro Handy-Album. Ohne eigenes Ziel: `Backup/<Name>/Jahr/Monat`.
 class AlbumWahl {
   AlbumWahl({this.aktiv = false, this.zielId, this.zielName, this.nachMonat = true});
   bool aktiv;
@@ -137,17 +137,32 @@ class Speicher {
   static Future<Set<String>> gesichertLesen() async {
     final f = await _gesichertDatei();
     if (!await f.exists()) return {};
-    return (await f.readAsLines()).where((l) => l.isNotEmpty).toSet();
+    return (await f.readAsLines()).where((l) => l.isNotEmpty).map((l) => l.split('\t').first).toSet();
   }
 
-  static Future<void> gesichertMerken(String assetId) async {
+  /// Handy-Foto → Foto auf dem NAS, soweit vom Backup bekannt.
+  static Future<Map<String, String>> zuordnungLesen() async {
     final f = await _gesichertDatei();
-    await f.writeAsString('$assetId\n', mode: FileMode.append, flush: true);
+    if (!await f.exists()) return {};
+    final m = <String, String>{};
+    for (final l in await f.readAsLines()) {
+      final teile = l.split('\t');
+      if (teile.length == 2 && teile[1].isNotEmpty) m[teile[0]] = teile[1];
+    }
+    return m;
+  }
+
+  /// Merkt sich ein gesichertes Handy-Foto; mit [nasId], wenn der Server sie genannt hat.
+  static Future<void> gesichertMerken(String assetId, [String? nasId]) async {
+    final f = await _gesichertDatei();
+    await f.writeAsString(nasId == null ? '$assetId\n' : '$assetId\t$nasId\n', mode: FileMode.append, flush: true);
   }
 
   static Future<void> gesichertVergessen(Iterable<String> ids) async {
     final weg = ids.toSet();
-    final rest = (await gesichertLesen()).difference(weg);
-    await (await _gesichertDatei()).writeAsString(rest.isEmpty ? '' : '${rest.join('\n')}\n', flush: true);
+    final f = await _gesichertDatei();
+    if (!await f.exists()) return;
+    final rest = (await f.readAsLines()).where((l) => l.isNotEmpty && !weg.contains(l.split('\t').first)).toList();
+    await f.writeAsString(rest.isEmpty ? '' : '${rest.join('\n')}\n', flush: true);
   }
 }

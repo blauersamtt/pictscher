@@ -1,11 +1,16 @@
 // Backup-Einstellungen: ein/aus, Alben und Ziele, Regeln für WLAN und mobile Daten, Speicher freigeben.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../api.dart';
 import '../backup/dienst.dart';
+import '../galerie/handy.dart';
+import '../galerie/handy_alben.dart';
 import '../speicher.dart';
+import '../sprache.dart';
 import '../ui.dart';
 import 'ordner_wahl.dart';
 
@@ -123,7 +128,7 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
       );
       if (mounted && meldung.isNotEmpty) melden(context, meldung);
     } catch (f) {
-      if (mounted) melden(context, 'Backup fehlgeschlagen: $f');
+      if (mounted) melden(context, tr('Backup fehlgeschlagen: {fehler}', {'fehler': f}));
     } finally {
       if (mounted) {
         setState(() {
@@ -145,10 +150,10 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(album.name, style: Theme.of(c).textTheme.titleLarge),
+              child: Text(albumName(album), style: Theme.of(c).textTheme.titleLarge),
             ),
             SwitchListTile(
-              title: const Text('Dieses Album sichern'),
+              title: Text(tr('Dieses Album sichern')),
               value: w.aktiv,
               onChanged: (v) {
                 w.aktiv = v;
@@ -157,11 +162,11 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
               },
             ),
             ListTile(
-              title: const Text('Ziel auf dem NAS'),
+              title: Text(tr('Ziel auf dem NAS')),
               subtitle: Text(_zielText(w)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () async {
-                final z = await ordnerWaehlen(c, titel: 'Ziel für ${album.name}');
+                final z = await ordnerWaehlen(c, titel: tr('Ziel für {album}', {'album': albumName(album)}));
                 if (z == null) return;
                 w
                   ..zielId = z.id
@@ -173,7 +178,7 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
             if (w.zielId != null)
               ListTile(
                 leading: const Icon(Icons.restart_alt),
-                title: const Text('Zurück zum Standard (Meine Fotos › Handy)'),
+                title: Text(tr('Zurück zum Standard ({ziel})', {'ziel': _standardZiel})),
                 onTap: () {
                   w
                     ..zielId = null
@@ -183,8 +188,8 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
                 },
               ),
             SwitchListTile(
-              title: const Text('Nach Jahr und Monat ordnen'),
-              subtitle: const Text('z. B. …/2026/12'),
+              title: Text(tr('Nach Jahr und Monat ordnen')),
+              subtitle: Text(tr('z. B. …/2026/12')),
               value: w.nachMonat,
               onChanged: (v) {
                 w.nachMonat = v;
@@ -199,33 +204,105 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
     );
   }
 
+  /// Standardziel des Backups. «Handy» ist der echte Ordnername auf dem NAS und bleibt deutsch.
+  static String get _standardZiel => 'Backup › ${tr('dein Ordner')}';
+
   String _zielText(AlbumWahl w) {
-    final basis = w.zielId == null ? 'Meine Fotos › Handy' : (w.zielName ?? 'Gewählter Ordner');
-    return w.nachMonat ? '$basis › Jahr › Monat' : basis;
+    final basis = w.zielId == null ? _standardZiel : (w.zielName ?? tr('Gewählter Ordner'));
+    return w.nachMonat ? tr('{ziel} › Jahr › Monat', {'ziel': basis}) : basis;
   }
 
+  /// Platz freigeben: entfernt vom Handy nur, was nachweislich auf dem NAS liegt.
+  /// Jede Datei wird geprüft (gleicher Fingerabdruck wie auf dem Server), nicht nur das Backup-Gedächtnis.
   Future<void> _speicherFreigeben() async {
-    final gesichert = await Speicher.gesichertLesen();
-    // Nur, was noch auf dem Handy liegt
-    final vorhanden = <String>[];
-    for (final id in gesichert) {
-      if (await AssetEntity.fromId(id) != null) vorhanden.add(id);
+    final api = apiVon(context);
+    final stand = ValueNotifier<String>(tr('Suche gesicherte Fotos …'));
+    var abbrechen = false;
+    unawaited(showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        title: Text(tr('Platz freigeben')),
+        content: Row(children: [
+          const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
+          const SizedBox(width: 16),
+          Expanded(child: ValueListenableBuilder(valueListenable: stand, builder: (_, s, _) => Text(s))),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () {
+                abbrechen = true;
+                Navigator.pop(c);
+              },
+              child: Text(tr('Abbrechen'))),
+        ],
+      ),
+    ));
+    final sicher = <AssetEntity>[];
+    var bytes = 0;
+    String? fehler;
+    try {
+      if (api.basis == null && await api.verbindungFinden() == null) {
+        throw ApiFehler(tr('Das NAS ist gerade nicht erreichbar. Platz freigeben geht nur, wenn Pictscher nachsehen kann.'));
+      }
+      final kandidaten = <AssetEntity>[];
+      for (final id in await Speicher.gesichertLesen()) {
+        final a = await AssetEntity.fromId(id);
+        if (a != null) kandidaten.add(a);
+      }
+      // In Paketen: Fingerabdruck berechnen, dann den Server fragen
+      for (var i = 0; i < kandidaten.length && !abbrechen; i += 100) {
+        final paket = <String, ({AssetEntity a, int bytes})>{};
+        for (final a in kandidaten.skip(i).take(100)) {
+          if (abbrechen) break;
+          stand.value = tr('Prüfe {i} von {n} …', {'i': math.min(kandidaten.length, i + paket.length + 1), 'n': kandidaten.length});
+          final d = await handyAbdruck(a);
+          if (d != null) paket[d.abdruck] = (a: a, bytes: d.bytes);
+        }
+        if (paket.isEmpty || abbrechen) continue;
+        final vorhanden = await api.abdrueckePruefen(paket.keys.toList());
+        for (final abdruck in vorhanden.keys) {
+          final p = paket[abdruck];
+          if (p == null) continue;
+          sicher.add(p.a);
+          bytes += p.bytes;
+        }
+      }
+    } on ApiFehler catch (f) {
+      fehler = f.meldung;
+    } catch (f) {
+      fehler = tr('Das Prüfen hat nicht geklappt: {fehler}', {'fehler': f});
     }
     if (!mounted) return;
-    if (vorhanden.isEmpty) {
-      melden(context, 'Auf dem Handy liegen keine Fotos, die schon gesichert sind.');
+    if (abbrechen) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    if (fehler != null) {
+      melden(context, fehler);
+      return;
+    }
+    if (sicher.isEmpty) {
+      melden(context, tr('Auf dem Handy liegen keine Fotos, die schon sicher auf dem NAS sind.'));
       return;
     }
     final ok = await bestaetigen(context,
-        titel: 'Speicher freigeben?',
-        text:
-            '${vorhanden.length} Fotos und Videos sind schon auf dem NAS gesichert. Sie werden vom Handy entfernt und bleiben auf dem NAS. Android fragt gleich noch einmal nach.',
-        knopf: 'Vom Handy entfernen');
+        titel: tr('Platz freigeben?'),
+        text: sicher.length == 1
+            ? tr('Ein Foto ({groesse}) liegt sicher auf dem NAS. Es wird vom Handy entfernt und bleibt auf dem NAS. Android fragt gleich noch einmal nach; ab Android 11 lässt es sich 30 Tage lang aus dem Papierkorb des Handys zurückholen.',
+                {'groesse': _groesse(bytes)})
+            : tr('{n} Fotos und Videos ({groesse}) liegen sicher auf dem NAS. Sie werden vom Handy entfernt und bleiben auf dem NAS. Android fragt gleich noch einmal nach; ab Android 11 lassen sie sich 30 Tage lang aus dem Papierkorb des Handys zurückholen.',
+                {'n': sicher.length, 'groesse': _groesse(bytes)}),
+        knopf: tr('Vom Handy entfernen'));
     if (!ok) return;
-    final weg = await PhotoManager.editor.deleteWithIds(vorhanden);
+    final weg = await handyLoeschen(sicher);
     await Speicher.gesichertVergessen(weg);
-    if (mounted) melden(context, '${weg.length} vom Handy entfernt.');
+    if (mounted) melden(context, tr('{n} vom Handy entfernt.', {'n': weg.length}));
     _laden();
+  }
+
+  static String _groesse(int bytes) {
+    if (bytes >= 1 << 30) return tr('{n} GB', {'n': (bytes / (1 << 30)).toStringAsFixed(1)});
+    if (bytes >= 1 << 20) return tr('{n} MB', {'n': (bytes / (1 << 20)).round()});
+    return tr('{n} KB', {'n': (bytes / 1024).round()});
   }
 
   @override
@@ -235,7 +312,7 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
     final stand = _speicher.backupStand;
     final f = _fortschritt;
     return Scaffold(
-      appBar: AppBar(title: const Text('Backup')),
+      appBar: AppBar(title: Text(tr('Backup'))),
       body: e == null
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -252,7 +329,7 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
                               color: e.aktiv ? t.colorScheme.primary : t.colorScheme.onSurfaceVariant),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Text(e.aktiv ? 'Automatisches Backup ist an' : 'Automatisches Backup ist aus',
+                            child: Text(e.aktiv ? tr('Automatisches Backup ist an') : tr('Automatisches Backup ist aus'),
                                 style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
                           ),
                           Switch(value: e.aktiv, onChanged: _einschalten),
@@ -260,24 +337,24 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
                         const SizedBox(height: 8),
                         Text(
                           e.aktiv
-                              ? 'Neue Fotos aus den gewählten Alben landen etwa alle 15 Minuten auf dem NAS, auch wenn die App zu ist. Was du auf dem Handy löschst, bleibt auf dem NAS.'
-                              : 'Schalte das Backup ein, damit neue Fotos von selbst auf dem NAS landen.',
+                              ? tr('Neue Fotos aus den gewählten Alben landen etwa alle 15 Minuten auf dem NAS, auch wenn die App zu ist. Was du auf dem Handy löschst, bleibt auf dem NAS.')
+                              : tr('Schalte das Backup ein, damit neue Fotos von selbst auf dem NAS landen.'),
                           style: TextStyle(color: t.colorScheme.onSurfaceVariant),
                         ),
                         if (stand.zeit != null) ...[
                           const Divider(height: 24),
-                          Text('Zuletzt: ${_zeitText(stand.zeit!)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                          Text(tr('Zuletzt: {zeit}', {'zeit': _zeitText(stand.zeit!)}), style: const TextStyle(fontWeight: FontWeight.w600)),
                           const SizedBox(height: 2),
                           Text(stand.meldung),
                           const SizedBox(height: 2),
-                          Text('${stand.gesichert} gesichert${stand.offen > 0 ? ' · ${stand.offen} noch offen' : ''}',
+                          Text('${tr('{n} gesichert', {'n': stand.gesichert})}${stand.offen > 0 ? ' · ${tr('{n} noch offen', {'n': stand.offen})}' : ''}',
                               style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
                         ],
                         if (f != null && f.gesamt > 0) ...[
                           const SizedBox(height: 12),
                           LinearProgressIndicator(value: f.erledigt / f.gesamt),
                           const SizedBox(height: 6),
-                          Text('${f.erledigt} von ${f.gesamt}${f.datei.isEmpty ? '' : ' · ${f.datei}'}',
+                          Text('${tr('{i} von {n}', {'i': f.erledigt, 'n': f.gesamt})}${f.datei.isEmpty ? '' : ' · ${f.datei}'}',
                               maxLines: 1, overflow: TextOverflow.ellipsis),
                         ],
                         const SizedBox(height: 12),
@@ -286,7 +363,7 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
                           icon: _laeuft
                               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                               : const Icon(Icons.backup_outlined),
-                          label: Text(_laeuft ? 'Sichert …' : 'Jetzt sichern'),
+                          label: Text(_laeuft ? tr('Sichert …') : tr('Jetzt sichern')),
                         ),
                       ]),
                     ),
@@ -298,14 +375,14 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
                     child: Card(
                       child: ListTile(
                         leading: const Icon(Icons.lock_outline),
-                        title: const Text('Zugriff auf Fotos erlauben'),
-                        subtitle: const Text('Pictscher braucht Zugriff auf deine Fotos und Videos, um sie zu sichern.'),
+                        title: Text(tr('Zugriff auf Fotos erlauben')),
+                        subtitle: Text(tr('Pictscher braucht Zugriff auf deine Fotos und Videos, um sie zu sichern.')),
                         onTap: _berechtigen,
                       ),
                     ),
                   ),
                 if (_recht) ...[
-                  _Titel('Alben'),
+                  _Titel(tr('Alben')),
                   for (final a in _alben)
                     CheckboxListTile(
                       value: e.alben[a.id]?.aktiv ?? false,
@@ -313,28 +390,28 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
                         e.alben.putIfAbsent(a.id, () => AlbumWahl()).aktiv = v ?? false;
                         _speichern();
                       },
-                      title: Text(a.name),
+                      title: Text(albumName(a)),
                       subtitle: Text(
-                          '${_anzahl[a.id] ?? 0} Dateien${(e.alben[a.id]?.aktiv ?? false) ? ' → ${_zielText(e.alben[a.id]!)}' : ''}',
+                          '${_dateien(_anzahl[a.id] ?? 0)}${(e.alben[a.id]?.aktiv ?? false) ? ' → ${_zielText(e.alben[a.id]!)}' : ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis),
                       secondary: IconButton(
-                          tooltip: 'Ziel und Ordnung', icon: const Icon(Icons.tune), onPressed: () => _albumEinstellen(a)),
+                          tooltip: tr('Ziel und Ordnung'), icon: const Icon(Icons.tune), onPressed: () => _albumEinstellen(a)),
                       controlAffinity: ListTileControlAffinity.leading,
                     ),
-                  _Titel('Wann sichern'),
-                  _RegelZeile(titel: 'Fotos', regel: e.fotos, geaendert: _speichern),
-                  _RegelZeile(titel: 'Videos', regel: e.videos, geaendert: _speichern),
+                  _Titel(tr('Wann sichern')),
+                  _RegelZeile(titel: tr('Fotos'), regel: e.fotos, geaendert: _speichern),
+                  _RegelZeile(titel: tr('Videos'), regel: e.videos, geaendert: _speichern),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                    child: Text('«Beim Laden»: nur wenn das Handy am Ladekabel hängt. So schonst du Akku und Datenvolumen.',
+                    child: Text(tr('«Beim Laden»: nur wenn das Handy am Ladekabel hängt. So schonst du Akku und Datenvolumen.'),
                         style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                   ),
-                  _Titel('Speicher'),
+                  _Titel(tr('Speicher')),
                   ListTile(
                     leading: const Icon(Icons.cleaning_services_outlined),
-                    title: const Text('Speicher freigeben'),
-                    subtitle: const Text('Entfernt Fotos vom Handy, die schon auf dem NAS gesichert sind.'),
+                    title: Text(tr('Platz freigeben')),
+                    subtitle: Text(tr('Entfernt Fotos vom Handy, die nachweislich sicher auf dem NAS liegen.')),
                     onTap: _speicherFreigeben,
                   ),
                 ],
@@ -345,11 +422,13 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
 
   static String _zeitText(DateTime z) {
     final d = DateTime.now().difference(z);
-    if (d.inMinutes < 1) return 'gerade eben';
-    if (d.inMinutes < 60) return 'vor ${d.inMinutes} Min.';
-    if (d.inHours < 24) return 'vor ${d.inHours} Std.';
+    if (d.inMinutes < 1) return tr('gerade eben');
+    if (d.inMinutes < 60) return tr('vor {n} Min.', {'n': d.inMinutes});
+    if (d.inHours < 24) return tr('vor {n} Std.', {'n': d.inHours});
     return datumText(z);
   }
+
+  static String _dateien(int n) => n == 1 ? tr('1 Datei') : tr('{n} Dateien', {'n': n});
 }
 
 class _Titel extends StatelessWidget {
@@ -374,13 +453,17 @@ class _RegelZeile extends StatelessWidget {
   final Regel regel;
   final VoidCallback geaendert;
 
-  static const _texte = {Wann.immer: 'Immer', Wann.laden: 'Beim Laden', Wann.nie: 'Nie'};
+  static String _text(Wann w) => switch (w) {
+        Wann.immer => tr('Immer'),
+        Wann.laden => tr('Beim Laden'),
+        Wann.nie => tr('Nie'),
+      };
 
   Widget _wahl(String label, Wann wert, ValueChanged<Wann> setzen) => Expanded(
         child: DropdownButtonFormField<Wann>(
           initialValue: wert,
           decoration: InputDecoration(labelText: label, isDense: true),
-          items: [for (final w in Wann.values) DropdownMenuItem(value: w, child: Text(_texte[w]!))],
+          items: [for (final w in Wann.values) DropdownMenuItem(value: w, child: Text(_text(w)))],
           onChanged: (w) {
             if (w == null) return;
             setzen(w);
@@ -396,9 +479,9 @@ class _RegelZeile extends StatelessWidget {
           Text(titel, style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           Row(children: [
-            _wahl('WLAN', regel.wlan, (w) => regel.wlan = w),
+            _wahl(tr('WLAN'), regel.wlan, (w) => regel.wlan = w),
             const SizedBox(width: 12),
-            _wahl('Mobile Daten', regel.mobil, (w) => regel.mobil = w),
+            _wahl(tr('Mobile Daten'), regel.mobil, (w) => regel.mobil = w),
           ]),
         ]),
       );

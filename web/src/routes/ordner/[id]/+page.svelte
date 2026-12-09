@@ -2,17 +2,19 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
-	import { ApiFehler, get, loeschen, patch, post, vorschauUrl } from '../../../lib/api';
+	import { ApiFehler, get, loeschen, originalUrl, patch, post, vorschauUrl } from '../../../lib/api';
 	import Betrachter from '../../../lib/Betrachter.svelte';
 	import Dialog from '../../../lib/Dialog.svelte';
 	import { anzahl } from '../../../lib/format';
 	import Fotoraster from '../../../lib/Fotoraster.svelte';
+	import { menueZeigen, type MenueEintrag } from '../../../lib/rechtsklick.svelte';
 	import Freigaben from '../../../lib/Freigaben.svelte';
 	import { ausDrop, ausEingabe, dateienHochladen } from '../../../lib/hochladen.svelte';
 	import OrdnerWahl from '../../../lib/OrdnerWahl.svelte';
 	import Symbol from '../../../lib/Symbol.svelte';
+	import { t } from '../../../lib/sprache.svelte';
 	import type { OrdnerAntwort } from '../../../lib/typen';
-	import { bereicheLaden, fehlerMelden, geaendert, melden, zustand } from '../../../lib/zustand.svelte';
+	import { bereicheLaden, fehlerMelden, geaendert, melden, ordnerName, zustand } from '../../../lib/zustand.svelte';
 
 	const id = $derived(page.params.id ?? '');
 	let daten = $state<OrdnerAntwort | null>(null);
@@ -24,6 +26,10 @@
 
 	let neuOffen = $state(false);
 	let neuName = $state('');
+	/** Worin «Neuer Ordner» anlegt (meist der offene Ordner, per Rechtsklick auch ein Unterordner) */
+	let neuIn = $state('');
+	/** Um welchen Ordner es bei Umbenennen, Verschieben und Freigeben geht */
+	let ziel = $state<{ id: string; name: string }>({ id: '', name: '' });
 	let umbenennenOffen = $state(false);
 	let umbenennenName = $state('');
 	let wahlOffen = $state(false);
@@ -40,6 +46,8 @@
 	$effect(() => localStorage.setItem('pz-kachel', String(kachel)));
 
 	const o = $derived(daten?.ordner);
+	/** Name des offenen Ordners, wie er angezeigt wird («Meine Fotos» übersetzt) */
+	const titel = $derived(o ? ordnerName(o.id, o.name) : '');
 	const darfHochladen = $derived((o?.stufe ?? 0) >= 2 && !o?.nurLesen);
 	const darfBearbeiten = $derived((o?.stufe ?? 0) >= 3 && !o?.nurLesen);
 
@@ -57,7 +65,7 @@
 			daten = null;
 			fehler =
 				f instanceof ApiFehler && f.status === 404
-					? 'Diesen Ordner gibt es nicht (mehr), oder du darfst ihn nicht sehen.'
+					? t('Diesen Ordner gibt es nicht (mehr), oder du darfst ihn nicht sehen.')
 					: f instanceof Error
 						? f.message
 						: String(f);
@@ -82,14 +90,20 @@
 	// Solange noch Vorschaubilder entstehen, ab und zu nachschauen
 	$effect(() => {
 		if (!daten?.medien.some((m) => m.vorschau_status === 'offen')) return;
-		const t = setTimeout(laden, 4000);
-		return () => clearTimeout(t);
+		const uhr = setTimeout(laden, 4000);
+		return () => clearTimeout(uhr);
 	});
+
+	function neuerOrdner(inOrdner = id) {
+		neuIn = inOrdner;
+		neuName = '';
+		neuOffen = true;
+	}
 
 	async function ordnerAnlegen(e: SubmitEvent) {
 		e.preventDefault();
 		try {
-			await post(`/ordner/${id}/unterordner`, { name: neuName.trim() });
+			await post(`/ordner/${neuIn || id}/unterordner`, { name: neuName.trim() });
 			neuOffen = false;
 			neuName = '';
 			await laden();
@@ -101,7 +115,7 @@
 	async function umbenennen(e: SubmitEvent) {
 		e.preventDefault();
 		try {
-			await patch(`/ordner/${id}`, { name: umbenennenName.trim() });
+			await patch(`/ordner/${ziel.id || id}`, { name: umbenennenName.trim() });
 			umbenennenOffen = false;
 			await laden();
 			await bereicheLaden();
@@ -110,17 +124,38 @@
 		}
 	}
 
-	async function ordnerLoeschen() {
+	function umbenennenOeffnen(oid: string, name: string) {
+		ziel = { id: oid, name };
+		umbenennenName = name;
+		umbenennenOffen = true;
+	}
+	function ordnerVerschiebenOeffnen(oid: string, name: string) {
+		ziel = { id: oid, name };
+		wahlZweck = 'ordner';
+		wahlOffen = true;
+	}
+	function freigabeOeffnen(oid: string, name: string) {
+		ziel = { id: oid, name };
+		freigabeOffen = true;
+	}
+
+	/** Legt den offenen Ordner (ohne Angabe) oder einen Unterordner in den Papierkorb. */
+	async function ordnerLoeschen(unter?: { id: string; name: string; anzahl: number }) {
 		if (!o || !daten) return;
 		menueOffen = false;
-		const n = daten.unterordner.reduce((s, u) => s + u.anzahl, daten.medien.length);
-		if (!confirm(`Ordner „${o.name}“${n ? ` mit ${anzahl(n, 'Foto', 'Fotos')}` : ''} in den Papierkorb legen?`)) return;
+		const n = unter ? unter.anzahl : daten.unterordner.reduce((s, u) => s + u.anzahl, daten.medien.length);
+		const name = unter?.name ?? titel;
+		const frage = n
+			? t('Ordner „{name}“ mit {anzahl} in den Papierkorb legen?', { name, anzahl: anzahl(n, 'Foto', 'Fotos') })
+			: t('Ordner „{name}“ in den Papierkorb legen?', { name });
+		if (!confirm(frage)) return;
 		const eltern = daten.brotkrumen.at(-2);
 		try {
-			await loeschen(`/ordner/${id}`);
-			melden(`„${o.name}“ liegt im Papierkorb.`);
+			await loeschen(`/ordner/${unter?.id ?? id}`);
+			melden(t('„{name}“ liegt im Papierkorb.', { name }));
 			await bereicheLaden();
-			goto(eltern ? `/ordner/${eltern.id}` : '/');
+			if (unter) await laden();
+			else goto(eltern ? `/ordner/${eltern.id}` : '/');
 		} catch (f) {
 			fehlerMelden(f);
 		}
@@ -129,8 +164,8 @@
 	async function zielGewaehlt(zielId: string, zielName: string) {
 		try {
 			if (wahlZweck === 'ordner') {
-				await post(`/ordner/${id}/verschieben`, { zielId });
-				melden(`Ordner nach „${zielName}“ verschoben.`);
+				await post(`/ordner/${ziel.id || id}/verschieben`, { zielId });
+				melden(t('Ordner nach „{ziel}“ verschoben.', { ziel: zielName }));
 				await bereicheLaden();
 				await laden();
 			} else {
@@ -144,7 +179,7 @@
 	async function medienVerschieben(ids: string[], zielId: string, zielName: string) {
 		if (zielId === id) return;
 		const r = await post<{ anzahl: number }>('/medien/verschieben', { ids, zielId });
-		melden(`${anzahl(r.anzahl, 'Foto', 'Fotos')} nach „${zielName}“ verschoben.`);
+		melden(t('{anzahl} nach „{ziel}“ verschoben.', { anzahl: anzahl(r.anzahl, 'Foto', 'Fotos'), ziel: zielName }));
 		auswahl = [];
 		auswaehlen = false;
 		await laden();
@@ -152,16 +187,106 @@
 	}
 
 	async function auswahlLoeschen() {
-		if (!confirm(`${anzahl(auswahl.length, 'Foto', 'Fotos')} in den Papierkorb legen?`)) return;
+		if (!auswahl.length) return;
+		if (!confirm(t('{anzahl} in den Papierkorb legen?', { anzahl: anzahl(auswahl.length, 'Foto', 'Fotos') }))) return;
 		try {
 			const r = await post<{ anzahl: number }>('/medien/loeschen', { ids: auswahl });
-			melden(`${anzahl(r.anzahl, 'Foto', 'Fotos')} im Papierkorb.`);
+			melden(t('{anzahl} im Papierkorb.', { anzahl: anzahl(r.anzahl, 'Foto', 'Fotos') }));
 			auswahl = [];
 			auswaehlen = false;
 			await laden();
 		} catch (f) {
 			fehlerMelden(f);
 		}
+	}
+
+	async function favoritUmschalten(i: number) {
+		const m = daten?.medien[i];
+		if (!m) return;
+		try {
+			await patch(`/medien/${m.id}`, { favorit: !m.favorit });
+			m.favorit = !m.favorit;
+		} catch (f) {
+			fehlerMelden(f);
+		}
+	}
+
+	// ── Rechtsklick ──
+	function seitenMenue(e: MouseEvent) {
+		if (!o || !daten) return;
+		// Auf Links, Knöpfen und Eingaben bleibt das normale Browser-Menü
+		if ((e.target as HTMLElement).closest('a, button, input, textarea, select')) return;
+		menueZeigen(e, [
+			darfHochladen && { text: t('Neuer Ordner'), symbol: 'ordnerPlus', aktion: () => neuerOrdner() },
+			darfHochladen && { text: t('Fotos hochladen …'), symbol: 'hochladen', aktion: () => dateiEingabe?.click() },
+			darfHochladen && { text: t('Ganzen Ordner hochladen …'), symbol: 'hochladen', aktion: () => ordnerEingabe?.click() },
+			'trenner',
+			daten.medien.length > 0 && { text: t('Diashow'), symbol: 'diashow', aktion: () => (dia = 0) },
+			daten.medien.length > 0 && { text: t('Alle auswählen'), symbol: 'auswahl', aktion: () => (auswahl = daten!.medien.map((m) => m.id)) },
+			{ text: t('Als ZIP herunterladen'), symbol: 'herunterladen', href: `/api/ordner/${id}/zip`, download: true },
+			(darfBearbeiten || (o.stufe >= 3 && o.nurLesen)) && { text: t('Freigeben …'), symbol: 'freigeben', aktion: () => freigabeOeffnen(id, titel) },
+			'trenner',
+			darfBearbeiten && !o.istWurzel && { text: t('Umbenennen'), symbol: 'umbenennen', aktion: () => umbenennenOeffnen(id, o!.name) },
+			darfBearbeiten && !o.istWurzel && { text: t('Verschieben …'), symbol: 'verschieben', aktion: () => ordnerVerschiebenOeffnen(id, o!.name) },
+			darfBearbeiten && !o.istWurzel && { text: t('In den Papierkorb'), symbol: 'papierkorb', gefahr: true, aktion: () => ordnerLoeschen() }
+		]);
+	}
+
+	function unterordnerMenue(e: MouseEvent, u: { id: string; name: string; anzahl: number }) {
+		if (!o) return;
+		menueZeigen(e, [
+			{ text: t('Öffnen'), symbol: 'oeffnen', aktion: () => goto(`/ordner/${u.id}`) },
+			darfHochladen && { text: t('Neuer Ordner darin'), symbol: 'ordnerPlus', aktion: () => neuerOrdner(u.id) },
+			{ text: t('Als ZIP herunterladen'), symbol: 'herunterladen', href: `/api/ordner/${u.id}/zip`, download: true },
+			darfBearbeiten && { text: t('Freigeben …'), symbol: 'freigeben', aktion: () => freigabeOeffnen(u.id, u.name) },
+			'trenner',
+			darfBearbeiten && { text: t('Umbenennen'), symbol: 'umbenennen', aktion: () => umbenennenOeffnen(u.id, u.name) },
+			darfBearbeiten && { text: t('Verschieben …'), symbol: 'verschieben', aktion: () => ordnerVerschiebenOeffnen(u.id, u.name) },
+			darfBearbeiten && { text: t('In den Papierkorb'), symbol: 'papierkorb', gefahr: true, aktion: () => ordnerLoeschen(u) }
+		]);
+	}
+
+	function fotoMenue(e: MouseEvent, i: number) {
+		const m = daten?.medien[i];
+		if (!m) return;
+		// Rechtsklick auf ein ausgewähltes Foto gilt für die ganze Auswahl
+		const mehrere = auswahl.includes(m.id) && auswahl.length > 1;
+		const gruppe = () => (mehrere ? auswahl : [m.id]);
+		const was = mehrere ? anzahl(auswahl.length, 'Foto', 'Fotos') : '';
+		const eintraege: (MenueEintrag | false)[] = mehrere
+			? []
+			: [
+					{ text: t('Öffnen'), symbol: 'oeffnen', aktion: () => (offen = i) },
+					{ text: m.favorit ? t('Kein Favorit mehr') : t('Als Favorit'), symbol: 'stern', aktion: () => favoritUmschalten(i) },
+					{ text: t('Original herunterladen'), symbol: 'herunterladen', href: originalUrl(m.id, true) },
+					{
+						text: auswahl.includes(m.id) ? t('Nicht mehr auswählen') : t('Auswählen'),
+						symbol: 'auswahl',
+						aktion: () => (auswahl = auswahl.includes(m.id) ? auswahl.filter((x) => x !== m.id) : [...auswahl, m.id])
+					}
+				];
+		menueZeigen(e, [
+			...eintraege,
+			'trenner',
+			darfBearbeiten && {
+				text: mehrere ? t('{anzahl} verschieben …', { anzahl: was }) : t('Verschieben …'),
+				symbol: 'verschieben',
+				aktion: () => {
+					auswahl = gruppe();
+					wahlZweck = 'medien';
+					wahlOffen = true;
+				}
+			},
+			darfBearbeiten && {
+				text: mehrere ? t('{anzahl} in den Papierkorb', { anzahl: was }) : t('In den Papierkorb'),
+				symbol: 'papierkorb',
+				gefahr: true,
+				aktion: () => {
+					auswahl = gruppe();
+					void auswahlLoeschen();
+				}
+			}
+		]);
 	}
 
 	function hochladen(liste: { datei: File; relpfad: string }[], zielId = id) {
@@ -219,44 +344,45 @@
 	}
 </script>
 
-<svelte:head><title>{o?.name ?? 'Ordner'} · pictscher</title></svelte:head>
+<svelte:head><title>{titel || t('Ordner')} · pictscher</title></svelte:head>
 <svelte:window onkeydown={taste} onclick={() => (menueOffen = false)} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <main
 	class:zieht={zieheDateien}
+	oncontextmenu={seitenMenue}
 	ondragover={seiteDrueber}
 	ondragleave={(e) => e.currentTarget === e.target && (zieheDateien = false)}
 	ondrop={seiteAbgelegt}
 >
 	{#if fehler}
 		<div class="leer">
-			<h2>Ordner nicht verfügbar</h2>
+			<h2>{t('Ordner nicht verfügbar')}</h2>
 			<p class="leise">{fehler}</p>
-			<a class="knopf" href="/">Zur Übersicht</a>
+			<a class="knopf" href="/">{t('Zur Übersicht')}</a>
 		</div>
 	{:else if daten && o}
 		<header>
-			<nav class="krumen" aria-label="Pfad">
+			<nav class="krumen" aria-label={t('Pfad')}>
 				{#each daten.brotkrumen.slice(0, -1) as k (k.id)}
 					<a
 						href="/ordner/{k.id}"
 						class:ziel={zielOrdner === k.id}
 						ondragover={(e) => ordnerDrueber(e, k.id)}
 						ondragleave={() => (zielOrdner = null)}
-						ondrop={(e) => aufOrdnerAbgelegt(e, k.id, k.name)}>{k.name}</a
+						ondrop={(e) => aufOrdnerAbgelegt(e, k.id, ordnerName(k.id, k.name))}>{ordnerName(k.id, k.name)}</a
 					>
 					<span class="trenner">/</span>
 				{/each}
 			</nav>
 			<div class="titelzeile">
-				<h1>{o.name}</h1>
-				{#if o.nurLesen}<span class="marke-pille">nur ansehen</span>{/if}
+				<h1>{titel}</h1>
+				{#if o.nurLesen}<span class="marke-pille">{t('nur ansehen')}</span>{/if}
 				<div class="werkzeuge">
-					{#if daten.medien.length}<button class="knopf" onclick={() => (dia = 0)} title="Diashow"><Symbol name="diashow" groesse={18} /><span class="text">Diashow</span></button>{/if}
+					{#if daten.medien.length}<button class="knopf" onclick={() => (dia = 0)} title={t('Diashow')}><Symbol name="diashow" groesse={18} /><span class="text">{t('Diashow')}</span></button>{/if}
 					{#if darfHochladen}
-						<button class="knopf" onclick={() => (neuOffen = true)}><Symbol name="ordnerPlus" groesse={18} /><span class="text">Neuer Ordner</span></button>
-						<button class="knopf haupt" onclick={() => dateiEingabe?.click()}><Symbol name="hochladen" groesse={18} /><span class="text">Hochladen</span></button>
+						<button class="knopf" onclick={() => neuerOrdner()}><Symbol name="ordnerPlus" groesse={18} /><span class="text">{t('Neuer Ordner')}</span></button>
+						<button class="knopf haupt" onclick={() => dateiEingabe?.click()}><Symbol name="hochladen" groesse={18} /><span class="text">{t('Hochladen')}</span></button>
 					{/if}
 					<button
 						class="knopf rund"
@@ -265,7 +391,7 @@
 							auswaehlen = !auswaehlen;
 							if (!auswaehlen) auswahl = [];
 						}}
-						title="Auswählen"
+						title={t('Auswählen')}
 						aria-pressed={auswaehlen}><Symbol name="auswahl" groesse={18} /></button
 					>
 					<div class="menue-anker">
@@ -275,36 +401,24 @@
 								e.stopPropagation();
 								menueOffen = !menueOffen;
 							}}
-							title="Mehr"
+							title={t('Mehr')}
 							aria-haspopup="menu"
 							aria-expanded={menueOffen}><Symbol name="mehr" groesse={18} /></button
 						>
 						{#if menueOffen}
 							<div class="menue" role="menu">
 								{#if darfHochladen}
-									<button role="menuitem" onclick={() => ordnerEingabe?.click()}><Symbol name="hochladen" groesse={18} />Ganzen Ordner hochladen</button>
+									<button role="menuitem" onclick={() => ordnerEingabe?.click()}><Symbol name="hochladen" groesse={18} />{t('Ganzen Ordner hochladen')}</button>
 								{/if}
-								<a role="menuitem" href="/api/ordner/{id}/zip" download><Symbol name="herunterladen" groesse={18} />Als ZIP herunterladen</a>
+								<a role="menuitem" href="/api/ordner/{id}/zip" download><Symbol name="herunterladen" groesse={18} />{t('Als ZIP herunterladen')}</a>
 								{#if darfBearbeiten || (o.stufe >= 3 && o.nurLesen)}
-									<button role="menuitem" onclick={() => (freigabeOffen = true)}><Symbol name="freigeben" groesse={18} />Freigeben …</button>
+									<button role="menuitem" onclick={() => freigabeOeffnen(id, titel)}><Symbol name="freigeben" groesse={18} />{t('Freigeben …')}</button>
 								{/if}
 								{#if darfBearbeiten && !o.istWurzel}
 									<hr />
-									<button
-										role="menuitem"
-										onclick={() => {
-											umbenennenName = o.name;
-											umbenennenOffen = true;
-										}}><Symbol name="umbenennen" groesse={18} />Umbenennen</button
-									>
-									<button
-										role="menuitem"
-										onclick={() => {
-											wahlZweck = 'ordner';
-											wahlOffen = true;
-										}}><Symbol name="verschieben" groesse={18} />Verschieben …</button
-									>
-									<button role="menuitem" class="gefahr" onclick={ordnerLoeschen}><Symbol name="papierkorb" groesse={18} />In den Papierkorb</button>
+									<button role="menuitem" onclick={() => umbenennenOeffnen(id, o.name)}><Symbol name="umbenennen" groesse={18} />{t('Umbenennen')}</button>
+									<button role="menuitem" onclick={() => ordnerVerschiebenOeffnen(id, o.name)}><Symbol name="verschieben" groesse={18} />{t('Verschieben …')}</button>
+									<button role="menuitem" class="gefahr" onclick={() => ordnerLoeschen()}><Symbol name="papierkorb" groesse={18} />{t('In den Papierkorb')}</button>
 								{/if}
 							</div>
 						{/if}
@@ -326,6 +440,7 @@
 						ondragover={(e) => ordnerDrueber(e, u.id)}
 						ondragleave={() => (zielOrdner = null)}
 						ondrop={(e) => aufOrdnerAbgelegt(e, u.id, u.name)}
+						oncontextmenu={(e) => unterordnerMenue(e, u)}
 					>
 						<div class="stapel">
 							{#if u.vorschau.length}
@@ -350,51 +465,52 @@
 		{/if}
 
 		{#if daten.medien.length}
-			{#if daten.unterordner.length}<h2 class="abschnitt">Fotos</h2>{/if}
+			{#if daten.unterordner.length}<h2 class="abschnitt">{t('Fotos')}</h2>{/if}
 			<div style:--kachel="{kachel}px">
-				<Fotoraster medien={daten.medien} bind:auswahl {auswaehlen} ziehbar={darfBearbeiten} oeffnen={(i) => (offen = i)} />
+				<Fotoraster medien={daten.medien} bind:auswahl {auswaehlen} ziehbar={darfBearbeiten} oeffnen={(i) => (offen = i)} kontextmenue={fotoMenue} />
 			</div>
 			<div class="zoom">
-				<input type="range" min="96" max="320" step="8" bind:value={kachel} aria-label="Grösse der Vorschaubilder" />
+				<input type="range" min="96" max="320" step="8" bind:value={kachel} aria-label={t('Grösse der Vorschaubilder')} />
 			</div>
 		{:else if !daten.unterordner.length}
 			<div class="leer">
 				<Symbol name="ordner" groesse={44} />
-				<h2>Dieser Ordner ist leer</h2>
+				<h2>{t('Dieser Ordner ist leer')}</h2>
 				{#if darfHochladen}
-					<p class="leise">Zieh Fotos oder ganze Ordner hierher, oder</p>
-					<button class="knopf haupt" onclick={() => dateiEingabe?.click()}><Symbol name="hochladen" groesse={18} />Fotos hochladen</button>
+					<p class="leise">{t('Zieh Fotos oder ganze Ordner hierher, oder')}</p>
+					<button class="knopf haupt" onclick={() => dateiEingabe?.click()}><Symbol name="hochladen" groesse={18} />{t('Fotos hochladen')}</button>
+					<p class="leise klein">{t('Tipp: Rechtsklick öffnet ein Menü mit allen Möglichkeiten.')}</p>
 				{/if}
 			</div>
 		{/if}
 	{:else}
-		<div class="leer"><p class="leise">Lädt …</p></div>
+		<div class="leer"><p class="leise">{t('Lädt …')}</p></div>
 	{/if}
 
 	{#if zieheDateien}
-		<div class="ablage"><Symbol name="hochladen" groesse={28} /><b>Loslassen zum Hochladen in „{o?.name}“</b></div>
+		<div class="ablage"><Symbol name="hochladen" groesse={28} /><b>{t('Loslassen zum Hochladen in „{name}“', { name: titel })}</b></div>
 	{/if}
 </main>
 
 {#if auswahl.length}
 	<div class="auswahlleiste">
-		<b>{anzahl(auswahl.length, 'Foto', 'Fotos')} ausgewählt</b>
+		<b>{t('{anzahl} ausgewählt', { anzahl: anzahl(auswahl.length, 'Foto', 'Fotos') })}</b>
 		{#if darfBearbeiten}
 			<button
 				class="knopf"
 				onclick={() => {
 					wahlZweck = 'medien';
 					wahlOffen = true;
-				}}><Symbol name="verschieben" groesse={18} />Verschieben</button
+				}}><Symbol name="verschieben" groesse={18} />{t('Verschieben')}</button
 			>
-			<button class="knopf gefahr" onclick={auswahlLoeschen}><Symbol name="papierkorb" groesse={18} />Löschen</button>
+			<button class="knopf gefahr" onclick={auswahlLoeschen}><Symbol name="papierkorb" groesse={18} />{t('Löschen')}</button>
 		{/if}
 		<button
 			class="knopf still"
 			onclick={() => {
 				auswahl = [];
 				auswaehlen = false;
-			}}>Fertig</button
+			}}>{t('Fertig')}</button
 		>
 	</div>
 {/if}
@@ -426,39 +542,41 @@
 	<Betrachter medien={daten.medien} bind:index={offen} darfLoeschen={darfBearbeiten} bind:diashowAb={dia} />
 {/if}
 
-<Dialog bind:offen={neuOffen} titel="Neuer Ordner">
+<Dialog bind:offen={neuOffen} titel={t('Neuer Ordner')}>
 	<form id="neu" onsubmit={ordnerAnlegen}>
 		<!-- svelte-ignore a11y_autofocus -->
-		<input class="eingabe" bind:value={neuName} placeholder="Name" required autofocus maxlength="200" />
+		<input class="eingabe" bind:value={neuName} placeholder={t('Name')} required autofocus maxlength="200" />
 	</form>
-	<p class="leise klein">Der Ordner entsteht auch genau so auf dem NAS.</p>
+	<p class="leise klein">{t('Der Ordner entsteht auch genau so auf dem NAS.')}</p>
 	{#snippet aktionen()}
-		<button class="knopf" onclick={() => (neuOffen = false)}>Abbrechen</button>
-		<button class="knopf haupt" form="neu">Anlegen</button>
+		<button class="knopf" onclick={() => (neuOffen = false)}>{t('Abbrechen')}</button>
+		<button class="knopf haupt" form="neu">{t('Anlegen')}</button>
 	{/snippet}
 </Dialog>
 
-<Dialog bind:offen={umbenennenOffen} titel="Ordner umbenennen">
+<Dialog bind:offen={umbenennenOffen} titel={t('„{name}“ umbenennen', { name: ziel.name })}>
 	<form id="umbenennen" onsubmit={umbenennen}>
 		<!-- svelte-ignore a11y_autofocus -->
 		<input class="eingabe" bind:value={umbenennenName} required autofocus maxlength="200" />
 	</form>
-	<p class="leise klein">Der Ordner wird auch auf dem NAS umbenannt.</p>
+	<p class="leise klein">{t('Der Ordner wird auch auf dem NAS umbenannt.')}</p>
 	{#snippet aktionen()}
-		<button class="knopf" onclick={() => (umbenennenOffen = false)}>Abbrechen</button>
-		<button class="knopf haupt" form="umbenennen">Umbenennen</button>
+		<button class="knopf" onclick={() => (umbenennenOffen = false)}>{t('Abbrechen')}</button>
+		<button class="knopf haupt" form="umbenennen">{t('Umbenennen')}</button>
 	{/snippet}
 </Dialog>
 
 <OrdnerWahl
 	bind:offen={wahlOffen}
-	titel={wahlZweck === 'ordner' ? `„${o?.name}“ verschieben nach …` : `${anzahl(auswahl.length, 'Foto', 'Fotos')} verschieben nach …`}
-	knopf="Hierhin verschieben"
-	ausser={wahlZweck === 'ordner' ? id : null}
+	titel={wahlZweck === 'ordner'
+		? t('„{name}“ verschieben nach …', { name: ziel.name })
+		: t('{anzahl} verschieben nach …', { anzahl: anzahl(auswahl.length, 'Foto', 'Fotos') })}
+	knopf={t('Hierhin verschieben')}
+	ausser={wahlZweck === 'ordner' ? ziel.id : null}
 	gewaehlt={zielGewaehlt}
 />
 
-{#if o}<Freigaben bind:offen={freigabeOffen} ordnerId={id} ordnerName={o.name} />{/if}
+{#if o && ziel.id}<Freigaben bind:offen={freigabeOffen} ordnerId={ziel.id} ordnerName={ziel.name} />{/if}
 
 <style>
 	main {

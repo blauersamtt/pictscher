@@ -7,7 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
+import '../galerie/eintrag.dart';
+import '../galerie/handy_alben.dart';
 import '../modelle.dart';
+import '../sprache.dart';
 import '../ui.dart';
 import 'betrachter.dart';
 import 'ordner_wahl.dart';
@@ -26,7 +29,7 @@ class _BereicheSeiteState extends State<BereicheSeite> {
   Future<List<Bereich>> _holen() async {
     final api = apiVon(context);
     if (api.basis == null && await api.verbindungFinden() == null) {
-      throw ApiFehler('Pictscher ist gerade nicht erreichbar. Bist du im Heimnetz oder mit Tailscale verbunden?');
+      throw ApiFehler(tr('Pictscher ist gerade nicht erreichbar. Bist du im Heimnetz oder mit Tailscale verbunden?'));
     }
     return api.bereiche();
   }
@@ -40,6 +43,8 @@ class _BereicheSeiteState extends State<BereicheSeite> {
   static const _symbole = {
     'eigen': Icons.person_outline,
     'familie': Icons.family_restroom_outlined,
+    'gemeinsam': Icons.folder_outlined,
+    'backup': Icons.cloud_upload_outlined,
     'extern': Icons.inventory_2_outlined,
     'geteilt': Icons.folder_shared_outlined,
   };
@@ -47,44 +52,59 @@ class _BereicheSeiteState extends State<BereicheSeite> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Ordner')),
+      appBar: AppBar(title: Text(tr('Ordner'))),
       body: FutureBuilder<List<Bereich>>(
         future: _laden,
         builder: (context, s) {
-          if (s.hasError) {
-            return FehlerHinweis(meldung: '${s.error}', nochmal: () => setState(() => _laden = _holen()));
-          }
-          if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          final bereiche = s.data!;
+          final bereiche = (s.data ?? const <Bereich>[]).where((b) => !b.ausgeblendet).toList();
           return RefreshIndicator(
             onRefresh: () async {
               final neu = _holen();
               setState(() => _laden = neu);
-              await neu;
+              await neu.catchError((_) => <Bereich>[]);
             },
-            child: ListView.separated(
+            child: ListView(
               padding: const EdgeInsets.all(16),
-              itemCount: bereiche.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, i) {
-                final b = bereiche[i];
-                return Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    leading: Icon(_symbole[b.art] ?? Icons.folder_outlined),
-                    title: Text(b.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text(switch (b.art) {
-                      'eigen' => 'Nur für dich',
-                      'familie' => 'Für alle im Haushalt',
-                      'extern' => b.stufe >= bearbeiten ? 'Eingebundener Ordner' : 'Eingebundener Ordner, nur ansehen',
-                      _ => b.von == null ? 'Mit dir geteilt' : 'Von ${b.von} geteilt',
-                    }),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push(
-                        context, MaterialPageRoute(builder: (_) => OrdnerSeite(id: b.ordnerId, name: b.name))),
-                  ),
-                );
-              },
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Text(tr('Auf dem NAS'),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                ),
+                if (s.hasError)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.cloud_off_outlined),
+                      title: Text('${s.error}'),
+                      trailing: TextButton(
+                          onPressed: () => setState(() => _laden = _holen()), child: Text(tr('Nochmal'))),
+                    ),
+                  )
+                else if (!s.hasData)
+                  const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
+                else
+                  for (final b in bereiche)
+                    Card(
+                      clipBehavior: Clip.antiAlias,
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        leading: Icon(_symbole[b.art] ?? Icons.folder_outlined),
+                        title: Text(b.anzeigename, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: Text(switch (b.art) {
+                          'eigen' => tr('Nur für dich'),
+                          'familie' => tr('Für alle im Haushalt'),
+                          'gemeinsam' => tr('Gemeinsamer Ordner'),
+                          'backup' => tr('Handy-Backups'),
+                          'extern' => b.stufe >= bearbeiten ? tr('Eingebundener Ordner') : tr('Eingebundener Ordner, nur ansehen'),
+                          _ => b.von == null ? tr('Mit dir geteilt') : tr('Von {name} geteilt', {'name': b.von}),
+                        }),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                            context, MaterialPageRoute(builder: (_) => OrdnerSeite(id: b.ordnerId, name: b.anzeigename))),
+                      ),
+                    ),
+                const HandyAlbenAbschnitt(),
+              ],
             ),
           );
         },
@@ -150,23 +170,23 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
   }
 
   Future<void> _neuerOrdner() async {
-    final name = await nameAbfragen(context, titel: 'Neuer Ordner', knopf: 'Anlegen');
+    final name = await nameAbfragen(context, titel: tr('Neuer Ordner'), knopf: tr('Anlegen'));
     if (name == null || name.isEmpty || !mounted) return;
     if (await versuchen(context, () => apiVon(context).ordnerAnlegen(widget.id, name))) _laden();
   }
 
   Future<void> _umbenennen() async {
-    final name = await nameAbfragen(context, titel: 'Ordner umbenennen', start: _inhalt?.name ?? widget.name, knopf: 'Umbenennen');
+    final name = await nameAbfragen(context, titel: tr('Ordner umbenennen'), start: _inhalt?.name ?? widget.name, knopf: tr('Umbenennen'));
     if (name == null || name.isEmpty || !mounted) return;
     if (await versuchen(context, () => apiVon(context).ordnerUmbenennen(widget.id, name))) _laden();
   }
 
   Future<void> _ordnerVerschieben() async {
-    final ziel = await ordnerWaehlen(context, titel: 'Verschieben nach …', ohne: widget.id);
+    final ziel = await ordnerWaehlen(context, titel: tr('Verschieben nach …'), ohne: widget.id);
     if (ziel == null || !mounted) return;
     if (await versuchen(context, () => apiVon(context).ordnerVerschieben(widget.id, ziel.id))) {
       if (mounted) {
-        melden(context, 'Verschoben nach ${ziel.name}.');
+        melden(context, tr('Verschoben nach {name}.', {'name': ziel.name}));
         Navigator.pop(context, true);
       }
     }
@@ -174,9 +194,10 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
 
   Future<void> _ordnerLoeschen() async {
     final ok = await bestaetigen(context,
-        titel: 'Ordner löschen?',
-        text: '«${_inhalt?.name}» kommt mit allem Inhalt in den Papierkorb. Dort lässt er sich 30 Tage lang wiederherstellen.',
-        knopf: 'In den Papierkorb');
+        titel: tr('Ordner löschen?'),
+        text: tr('«{name}» kommt mit allem Inhalt in den Papierkorb. Dort lässt er sich 30 Tage lang wiederherstellen.',
+            {'name': _inhalt?.name}),
+        knopf: tr('In den Papierkorb'));
     if (!ok || !mounted) return;
     if (await versuchen(context, () => apiVon(context).ordnerLoeschen(widget.id))) {
       if (mounted) Navigator.pop(context, true);
@@ -186,9 +207,11 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
   Future<void> _auswahlLoeschen() async {
     final n = _auswahl.length;
     final ok = await bestaetigen(context,
-        titel: n == 1 ? 'Foto löschen?' : '$n Fotos löschen?',
-        text: 'Sie kommen in den Papierkorb und lassen sich dort wiederherstellen.',
-        knopf: 'In den Papierkorb');
+        titel: n == 1 ? tr('Foto löschen?') : tr('{n} Fotos löschen?', {'n': n}),
+        text: n == 1
+            ? tr('Es kommt in den Papierkorb und lässt sich dort wiederherstellen.')
+            : tr('Sie kommen in den Papierkorb und lassen sich dort wiederherstellen.'),
+        knopf: tr('In den Papierkorb'));
     if (!ok || !mounted) return;
     if (await versuchen(context, () => apiVon(context).medienLoeschen(_auswahl.toList()))) {
       setState(_auswahl.clear);
@@ -197,10 +220,10 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
   }
 
   Future<void> _auswahlVerschieben() async {
-    final ziel = await ordnerWaehlen(context, titel: 'Verschieben nach …');
+    final ziel = await ordnerWaehlen(context, titel: tr('Verschieben nach …'));
     if (ziel == null || !mounted) return;
     if (await versuchen(context, () => apiVon(context).medienVerschieben(_auswahl.toList(), ziel.id))) {
-      if (mounted) melden(context, 'Verschoben nach ${ziel.name}.');
+      if (mounted) melden(context, tr('Verschoben nach {name}.', {'name': ziel.name}));
       setState(_auswahl.clear);
       _laden();
     }
@@ -213,11 +236,11 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
     final api = apiVon(context);
     var neu = 0, doppelt = 0, fehler = 0;
     for (var i = 0; i < dateien.length; i++) {
-      setState(() => _hochladeText = 'Lade hoch: ${i + 1} von ${dateien.length}');
+      setState(() => _hochladeText = tr('Lade hoch: {i} von {n}', {'i': i + 1, 'n': dateien.length}));
       try {
         final r = await api.hochladen(widget.id, File(dateien[i].path), dateien[i].name);
         if (r.status == 'neu') neu++;
-        if (r.status == 'doppelt') doppelt++;
+        if (r.status == 'duplikat') doppelt++;
         if (r.status == 'uebersprungen') fehler++;
       } catch (_) {
         fehler++;
@@ -226,9 +249,9 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
     if (!mounted) return;
     setState(() => _hochladeText = null);
     melden(context, [
-      if (neu > 0) '$neu hochgeladen',
-      if (doppelt > 0) '$doppelt waren schon da',
-      if (fehler > 0) '$fehler nicht möglich',
+      if (neu > 0) tr('{n} hochgeladen', {'n': neu}),
+      if (doppelt > 0) tr('{n} waren schon da', {'n': doppelt}),
+      if (fehler > 0) tr('{n} nicht möglich', {'n': fehler}),
     ].join(', '));
     _laden();
   }
@@ -236,7 +259,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
   void _oeffnen(Medium m) {
     final medien = _inhalt!.medien;
     Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
-      builder: (_) => Betrachter(medien: medien, start: medien.indexOf(m)),
+      builder: (_) => Betrachter(eintraege: medien.map(Eintrag.vonNas).toList(), start: medien.indexOf(m)),
     ));
   }
 
@@ -253,19 +276,19 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
         appBar: _waehlen
             ? AppBar(
                 leading: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(_auswahl.clear)),
-                title: Text('${_auswahl.length} gewählt'),
+                title: Text(tr('{n} gewählt', {'n': _auswahl.length})),
                 actions: [
                   if (i?.darfBearbeiten ?? false) ...[
-                    IconButton(tooltip: 'Verschieben', icon: const Icon(Icons.drive_file_move_outline), onPressed: _auswahlVerschieben),
-                    IconButton(tooltip: 'Löschen', icon: const Icon(Icons.delete_outline), onPressed: _auswahlLoeschen),
+                    IconButton(tooltip: tr('Verschieben'), icon: const Icon(Icons.drive_file_move_outline), onPressed: _auswahlVerschieben),
+                    IconButton(tooltip: tr('Löschen'), icon: const Icon(Icons.delete_outline), onPressed: _auswahlLoeschen),
                   ],
                 ],
               )
             : AppBar(
-                title: Text(i?.name ?? widget.name),
+                title: Text(i == null ? widget.name : anzeigeName(i.name)),
                 actions: [
                   if (i?.darfHochladen ?? false)
-                    IconButton(tooltip: 'Neuer Ordner', icon: const Icon(Icons.create_new_folder_outlined), onPressed: _neuerOrdner),
+                    IconButton(tooltip: tr('Neuer Ordner'), icon: const Icon(Icons.create_new_folder_outlined), onPressed: _neuerOrdner),
                   PopupMenuButton<String>(
                     onSelected: (w) => switch (w) {
                       'hochladen' => _hochladen(),
@@ -278,13 +301,13 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
                     },
                     itemBuilder: (_) => [
                       if (i?.darfHochladen ?? false)
-                        const PopupMenuItem(value: 'hochladen', child: Text('Vom Handy hochladen')),
-                      const PopupMenuItem(value: 'groesser', child: Text('Grössere Bilder')),
-                      const PopupMenuItem(value: 'kleiner', child: Text('Kleinere Bilder')),
+                        PopupMenuItem(value: 'hochladen', child: Text(tr('Vom Handy hochladen'))),
+                      PopupMenuItem(value: 'groesser', child: Text(tr('Grössere Bilder'))),
+                      PopupMenuItem(value: 'kleiner', child: Text(tr('Kleinere Bilder'))),
                       if ((i?.darfBearbeiten ?? false) && !(i?.istWurzel ?? true)) ...[
-                        const PopupMenuItem(value: 'umbenennen', child: Text('Umbenennen')),
-                        const PopupMenuItem(value: 'verschieben', child: Text('Verschieben')),
-                        const PopupMenuItem(value: 'loeschen', child: Text('In den Papierkorb')),
+                        PopupMenuItem(value: 'umbenennen', child: Text(tr('Umbenennen'))),
+                        PopupMenuItem(value: 'verschieben', child: Text(tr('Verschieben'))),
+                        PopupMenuItem(value: 'loeschen', child: Text(tr('In den Papierkorb'))),
                       ],
                     ],
                   ),
@@ -308,7 +331,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                            child: Text(i.brotkrumen.map((b) => b.name).join(' › '),
+                            child: Text(i.brotkrumen.map((b) => anzeigeName(b.name)).join(' › '),
                                 style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis),
@@ -346,7 +369,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
                             itemBuilder: (context, k) {
                               final m = i.medien[k];
                               return FotoKachel(
-                                medium: m,
+                                eintrag: Eintrag.vonNas(m),
                                 gewaehlt: _waehlen ? _auswahl.contains(m.id) : null,
                                 onTap: () => _waehlen
                                     ? setState(() => _auswahl.contains(m.id) ? _auswahl.remove(m.id) : _auswahl.add(m.id))
@@ -364,8 +387,8 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
                               padding: const EdgeInsets.all(32),
                               child: Text(
                                 i.darfHochladen
-                                    ? 'Dieser Ordner ist leer. Lege oben einen Unterordner an oder lade Fotos vom Handy hoch.'
-                                    : 'Dieser Ordner ist leer.',
+                                    ? tr('Dieser Ordner ist leer. Lege oben einen Unterordner an oder lade Fotos vom Handy hoch.')
+                                    : tr('Dieser Ordner ist leer.'),
                                 textAlign: TextAlign.center,
                                 style: TextStyle(color: t.colorScheme.onSurfaceVariant),
                               ),
@@ -417,7 +440,7 @@ class _OrdnerKarte extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(ordner.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text(ordner.anzahl == 1 ? '1 Datei' : '${ordner.anzahl} Dateien',
+              Text(ordner.anzahl == 1 ? tr('1 Datei') : tr('{n} Dateien', {'n': ordner.anzahl}),
                   style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
             ]),
           ),

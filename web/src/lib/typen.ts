@@ -12,9 +12,11 @@ export type Stufe = 0 | 1 | 2 | 3;
 export interface Bereich {
 	ordnerId: string;
 	name: string;
-	art: 'eigen' | 'familie' | 'extern' | 'geteilt';
+	art: 'eigen' | 'familie' | 'gemeinsam' | 'backup' | 'extern' | 'geteilt';
 	von: string | null;
 	stufe: Stufe;
+	/** In der Seitenleiste ausgeblendet */
+	ausgeblendet: boolean;
 }
 
 export interface MediumKurz {
