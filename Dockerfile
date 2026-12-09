@@ -1,5 +1,6 @@
 # Pictscher: Server und Weboberfläche in einem Image (amd64 und arm64).
-# Die Datenbank (PostgreSQL mit pgvector) läuft als eigener Container, siehe docker/docker-compose.yml.
+# Die Datenbank (PostgreSQL) läuft als eigener Container, die KI optional als dritter (ki/Dockerfile),
+# siehe docker/docker-compose.yml.
 
 # ── 1. Bauen ──
 FROM node:24-bookworm-slim AS bau
@@ -8,6 +9,9 @@ COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY web/package.json web/
 RUN npm ci --no-audit --no-fund
+# Ortsnamen (GeoNames, CC BY 4.0) einmal herunterladen; eigener Schritt, damit Docker ihn zwischenspeichert
+COPY server/scripts/orte-holen.ts server/scripts/
+RUN cd server && npx tsx scripts/orte-holen.ts /app/orte.tsv
 COPY brand brand
 COPY server server
 COPY web web
@@ -41,6 +45,7 @@ COPY --from=bau /app/server/dist server/dist
 COPY --from=bau /app/server/migrations server/migrations
 COPY --from=bau /app/server/package.json server/package.json
 COPY --from=bau /app/web/build web
+COPY --from=bau /app/orte.tsv server/orte.tsv
 COPY LICENSE README.md ./
 
 RUN mkdir -p /bibliothek /daten /extern

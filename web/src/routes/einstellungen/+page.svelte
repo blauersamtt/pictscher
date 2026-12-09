@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { get, loeschen, patch, post, put } from '../../lib/api';
 	import Dialog from '../../lib/Dialog.svelte';
+	import KiEinstellungen from '../../lib/KiEinstellungen.svelte';
 	import { anzahl, bytes, zeitpunkt } from '../../lib/format';
 	import Symbol from '../../lib/Symbol.svelte';
 	import { bereicheLaden, fehlerMelden, melden, zustand } from '../../lib/zustand.svelte';
@@ -298,6 +299,8 @@
 			{#if istAdmin}<div><button class="knopf haupt">Speichern</button></div>{/if}
 		</form>
 	</section>
+
+	<KiEinstellungen />
 
 	{#if status}
 		<section class="panel">

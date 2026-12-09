@@ -5,6 +5,7 @@ import Fastify, { type FastifyError } from 'fastify';
 import { benutzerAusAnfrage } from './auth/anmeldung.js';
 import { config } from './config.js';
 import { HttpFehler } from './lib/fehler.js';
+import { kiRouten } from './routes/ki.js';
 import { medienRouten } from './routes/medien.js';
 import { ordnerRouten } from './routes/ordner.js';
 import { systemRouten } from './routes/system.js';
@@ -50,6 +51,7 @@ export async function appBauen() {
     await ordnerRouten(api);
     await medienRouten(api);
     await verwaltungRouten(api);
+    await kiRouten(api);
     api.setNotFoundHandler((_req, antwort) => antwort.code(404).send({ fehler: 'Diese Schnittstelle gibt es nicht.', code: 'nicht_gefunden' }));
   }, { prefix: '/api' });
 

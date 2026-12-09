@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { get, originalUrl, patch, post, videoUrl, vorschauUrl } from './api';
+	import { get, gesichtUrl, originalUrl, patch, post, videoUrl, vorschauUrl } from './api';
 	import { bytes, datumZeit } from './format';
 	import Symbol from './Symbol.svelte';
 	import type { Krume, MediumDetails, MediumKurz } from './typen';
@@ -18,12 +18,43 @@
 	const m = $derived(index !== null ? medien[index] : null);
 	let infoOffen = $state(false);
 	let details: (MediumDetails & { brotkrumen?: Krume[] }) | null = $state(null);
+	interface KiInfo {
+		gesichter: { id: number; person: { id: string; name: string | null } | null }[];
+		ort: string | null;
+		land: string | null;
+		bildtext: string | null;
+	}
+	let ki: KiInfo | null = $state(null);
+	let benennen: number | null = $state(null);
+	let neuerName = $state('');
+
+	async function gesichtBenennen(e: SubmitEvent, gesichtId: number) {
+		e.preventDefault();
+		const name = neuerName.trim();
+		if (!name || !m) return;
+		try {
+			await patch(`/gesichter/${gesichtId}`, { name });
+			benennen = null;
+			neuerName = '';
+			ki = await get<KiInfo>(`/medien/${m.id}/ki`);
+			geaendert();
+		} catch (f) {
+			fehlerMelden(f);
+		}
+	}
 	let startX = 0;
 
 	$effect(() => {
 		const aktuell = m;
 		details = null;
+		ki = null;
+		benennen = null;
 		if (!aktuell || !infoOffen) return;
+		get<KiInfo>(`/medien/${aktuell.id}/ki`)
+			.then((r) => {
+				if (m?.id === aktuell.id) ki = r;
+			})
+			.catch(() => {});
 		get<{ medium: MediumDetails; ordner: { brotkrumen: Krume[] } }>(`/medien/${aktuell.id}`)
 			.then((r) => {
 				if (m?.id === aktuell.id) details = { ...r.medium, brotkrumen: r.ordner.brotkrumen };
@@ -156,6 +187,24 @@
 								<a href="/ordner/{details.brotkrumen.at(-1)?.id}" onclick={schliessen}>{details.brotkrumen.map((k) => k.name).join(' / ')}</a>
 							</dd>
 						{/if}
+						{#if ki?.gesichter.length}
+							<dt>Personen</dt>
+							<dd class="gesichter">
+								{#each ki.gesichter as g (g.id)}
+									{#if g.person}
+										<a class="chip" href="/leute/{g.person.id}" onclick={schliessen}><img src={gesichtUrl(g.id)} alt="" />{g.person.name ?? 'Unbenannt'}</a>
+									{:else if benennen === g.id}
+										<form class="chip" onsubmit={(e) => gesichtBenennen(e, g.id)}>
+											<img src={gesichtUrl(g.id)} alt="" />
+											<!-- svelte-ignore a11y_autofocus -->
+											<input bind:value={neuerName} placeholder="Name" autofocus aria-label="Name der Person" />
+										</form>
+									{:else}
+										<button class="chip" onclick={() => ((benennen = g.id), (neuerName = ''))}><img src={gesichtUrl(g.id)} alt="" />Wer ist das?</button>
+									{/if}
+								{/each}
+							</dd>
+						{/if}
 						{#if details.kamera_modell}
 							<dt>Kamera</dt>
 							<dd>
@@ -174,10 +223,15 @@
 						{#if details.breitengrad !== null && details.laengengrad !== null}
 							<dt>Ort</dt>
 							<dd class="mono">
+								{#if ki?.ort || ki?.land}<span class="ortname">{[ki.ort, ki.land].filter(Boolean).join(', ')}</span><br />{/if}
 								<a href="https://www.openstreetmap.org/?mlat={details.breitengrad}&mlon={details.laengengrad}#map=15/{details.breitengrad}/{details.laengengrad}" target="_blank" rel="noreferrer"
 									>{details.breitengrad.toFixed(5)}, {details.laengengrad.toFixed(5)}</a
 								>
 							</dd>
+						{/if}
+						{#if ki?.bildtext}
+							<dt>Text im Bild</dt>
+							<dd class="bildtext">{ki.bildtext.length > 240 ? ki.bildtext.slice(0, 240) + ' …' : ki.bildtext}</dd>
 						{/if}
 						{#if details.art === 'video'}
 							<dt>Video</dt>
@@ -308,6 +362,47 @@
 	}
 	.info .leise {
 		color: var(--pz-graphit-400);
+	}
+	.gesichter {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 30px;
+		padding: 0 10px 0 3px;
+		border-radius: 15px;
+		border: 0;
+		background: rgb(255 255 255 / 0.1);
+		color: inherit;
+		font: inherit;
+		font-size: var(--pz-text-sm);
+		text-decoration: none;
+		cursor: pointer;
+	}
+	.chip img {
+		width: 24px;
+		height: 24px;
+		border-radius: 50%;
+		object-fit: cover;
+	}
+	.chip input {
+		width: 110px;
+		border: 0;
+		outline: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+	}
+	.ortname {
+		font-family: var(--pz-font);
+	}
+	.bildtext {
+		font-size: var(--pz-text-sm);
+		white-space: pre-wrap;
 	}
 	.info a {
 		color: var(--pz-bernstein);

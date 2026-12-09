@@ -4,7 +4,7 @@
 
 Pictscher ist ein selbst gehostetes Fotosystem für NAS und Heimserver: Weboberfläche, Android-App mit Backup, **echte Ordner und Unterordner direkt im System**, Gesichtserkennung und KI-Suche, alles lokal.
 
-> **Status:** in Arbeit · Stufe 1 (Server und Web). Erste Testversion, noch kein offizielles Release.
+> **Status:** in Arbeit · Stufe 3 (KI). Erste Testversion, noch kein offizielles Release.
 
 ## Was Pictscher anders macht
 
@@ -25,7 +25,9 @@ curl -fsSL https://raw.githubusercontent.com/blauersamtt/pictscher/main/docker/i
 
 Das Skript fragt nach dem Fotoordner, legt [`docker-compose.yml`](docker/docker-compose.yml) samt `.env` an und startet Pictscher mit seiner Datenbank. Danach `http://<NAS-Adresse>:3210` öffnen: Ein Assistent führt durch die Einrichtung.
 
-**Unraid:** Schritt-für-Schritt-Anleitung in [`docs/UNRAID.md`](docs/UNRAID.md), Vorlage in [`docker/unraid/pictscher.xml`](docker/unraid/pictscher.xml).
+**Unraid:** Schritt-für-Schritt-Anleitung in [`docs/UNRAID.md`](docs/UNRAID.md), Vorlagen in [`docker/unraid/`](docker/unraid/).
+
+**KI:** Gesichter, Suche in Worten und Text in Bildern übernimmt der Zusatz-Container `pictscher-ki` (in der Compose-Datei schon dabei). Er lädt beim ersten Start rund 1 GB Modelle und braucht danach kein Internet. Mit Nvidia-Grafikkarte das Image `pictscher-ki:latest-gpu` nehmen. Mehrere KI-Adressen in `PZ_KI_URL` (mit Komma) erlauben einen stärkeren PC als Helfer: Ist er an, rechnet er, sonst das NAS.
 
 **Aktualisieren:** `docker compose pull && docker compose up -d`. Pictscher meldet neue Versionen in den Einstellungen.
 
@@ -35,6 +37,7 @@ Das Skript fragt nach dem Fotoordner, legt [`docker-compose.yml`](docker/docker-
 |---|---|
 | [`server/`](server/) | Server (TypeScript, Fastify, PostgreSQL) |
 | [`web/`](web/) | Weboberfläche (SvelteKit) |
+| [`ki/`](ki/) | KI-Dienst (Python, ONNX): Gesichter, Bildsuche, Texterkennung |
 | [`app/`](app/) | Android-App (Flutter) |
 | [`docker/`](docker/) | Compose-Datei, Installationsskript, Unraid-Vorlage |
 | [`docs/KONZEPT.md`](docs/KONZEPT.md) | Das vollständige Konzept |
@@ -47,6 +50,9 @@ npm install
 npm run dev:db       # lokale Postgres-Datenbank ohne Docker
 npm run dev:server   # Server auf Port 3210
 npm run dev:web      # Weboberfläche mit Hot-Reload auf Port 5173
+npm run orte -w server   # Ortsliste (GeoNames) einmal herunterladen
+# KI: cd ki && python -m venv .venv && .venv/bin/pip install -r requirements.txt
+#     PZ_KI_MODELLE=../.dev/modelle .venv/bin/python -m pictscher_ki.main   (Port 3003, PZ_KI_URL=http://localhost:3003)
 npm test             # Tests (API-Tests mit PZ_TEST_DATENBANK_URL)
 ```
 
@@ -61,10 +67,21 @@ python -m http.server 8765
 
 0. **Marke:** Brandbook, Logo, App-Icon ✓
 1. **Server und Web:** echte Ordner, Upload, Benutzer und Rechte, Installation, Unraid-Vorlage ✓
-2. **Android-App:** Ansehen, Backup, Ordner verwalten ← *jetzt*
-3. **KI:** Gesichter, Haustiere, Suche, Text, Karte, Duplikate
+2. **Android-App:** Ansehen, Backup, Ordner verwalten ✓
+3. **KI:** Gesichter, Suche in Worten, Text, Karte, Orte, Duplikate, KI-Helfer ← *jetzt* (Haustiere als eigene Gruppen folgen)
 4. **Rest:** PhotoPrism-Import, Alben, Papierkorb, Erinnerungen, Bearbeiten, OIDC
 
 ## Lizenz
 
 [AGPL-3.0](LICENSE) © Noah · ein Projekt von [zerokool.ch](https://zerokool.ch)
+
+Verwendete Modelle und Daten (alle frei nutzbar, auch kommerziell):
+
+| Was | Quelle | Lizenz |
+|---|---|---|
+| Bildsuche (mehrsprachiges CLIP, XLM-RoBERTa ViT-B/32) | LAION / OpenCLIP, ONNX-Fassung von Immich | MIT |
+| Gesichter finden (YuNet) | OpenCV Zoo | MIT |
+| Gesichter erkennen (SFace) | OpenCV Zoo | Apache 2.0 |
+| Text in Bildern (RapidOCR / PP-OCR) | RapidAI, PaddleOCR | Apache 2.0 |
+| Ortsnamen (cities1000) | [GeoNames](https://www.geonames.org) | CC BY 4.0 |
+| Karte | © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende, [Leaflet](https://leafletjs.com) | ODbL, BSD-2 |

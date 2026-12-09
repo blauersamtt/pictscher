@@ -82,6 +82,33 @@ export interface MediumTabelle {
   vermisst_seit: ZeitNull;
   erstellt_am: Generated<Date>;
   aktualisiert_am: Generated<Date>;
+  ki_status: Generated<'offen' | 'fertig' | 'fehler'>;
+  clip: Buffer | null;
+  bildtext: string | null;
+  ort: string | null;
+  land: string | null;
+  ort_geprueft: Generated<boolean>;
+}
+
+export interface PersonTabelle {
+  id: Generated<string>;
+  name: string | null;
+  versteckt: Generated<boolean>;
+  titel_gesicht_id: number | null;
+  erstellt_am: Generated<Date>;
+}
+
+export interface GesichtTabelle {
+  id: Generated<number>;
+  medium_id: string;
+  person_id: string | null;
+  x: number;
+  y: number;
+  b: number;
+  h: number;
+  score: number;
+  vektor: Buffer;
+  manuell: Generated<boolean>;
 }
 
 export interface FreigabeTabelle {
@@ -130,6 +157,8 @@ export interface DB {
   papierkorb: PapierkorbTabelle;
   auftrag: AuftragTabelle;
   einstellung: EinstellungTabelle;
+  person: PersonTabelle;
+  gesicht: GesichtTabelle;
 }
 
 export type Benutzer = Selectable<BenutzerTabelle>;

@@ -57,6 +57,25 @@ Oder die Vorlage [`docker/unraid/pictscher.xml`](../docker/unraid/pictscher.xml)
 
 Danach `http://192.168.1.10:3210` öffnen: Der Assistent führt durch die Einrichtung.
 
+## KI-Container (optional, empfohlen)
+
+Erkennt Gesichter, findet Fotos über Worte („Hund am Strand“) und liest Text in Bildern. Alles bleibt auf dem NAS.
+
+1. Ordner anlegen: `mkdir -p /mnt/user/appdata/pictscher/ki-modelle && chown -R 99:100 /mnt/user/appdata/pictscher/ki-modelle`
+2. Vorlage [`docker/unraid/pictscher-ki.xml`](../docker/unraid/pictscher-ki.xml) wie oben als `my-pictscher-ki.xml` ablegen, oder von Hand:
+
+| Feld | Wert |
+|---|---|
+| Name | `pictscher-ki` |
+| Repository | `ghcr.io/blauersamtt/pictscher-ki:latest` (mit Nvidia-Karte: `:latest-gpu` und `--runtime=nvidia`) |
+| Extra Parameters | `--user 99:100` |
+| Port | Container `3003` → Host `3003` |
+| Path `/modelle` | `/mnt/user/appdata/pictscher/ki-modelle` |
+
+3. Im Pictscher-Container die Variable `PZ_KI_URL` = `http://192.168.1.10:3003` setzen und neu starten.
+
+Beim ersten Start lädt die KI rund 1 GB Modelle. Den Fortschritt zeigt Pictscher unter **Einstellungen → KI**. Auf schwachen NAS dort den **Sparmodus** einschalten (rechnet nur nachts).
+
 ## 4. Bestehende Fotos einbinden (z. B. PhotoPrism)
 
 In Pictscher: **Einstellungen → Ordner auf dem NAS → Ordner einbinden**.

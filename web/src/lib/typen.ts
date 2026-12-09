@@ -31,6 +31,34 @@ export interface MediumKurz {
 	ordner_id?: string;
 }
 
+/** Von der KI erkannte Person (API: /leute). */
+export interface Person {
+	id: string;
+	name: string | null;
+	versteckt: boolean;
+	anzahl: number;
+	gesichtId: number;
+}
+
+export interface KiStand {
+	eingerichtet: boolean;
+	an: boolean;
+	nurNachts: boolean;
+	erreichbar: boolean;
+	geraet: string | null;
+	laedtModell: string | null;
+	offen: number;
+	fertig: number;
+	fehler: number;
+	leute: number;
+	proMinute: number;
+	orte: boolean;
+	dienste?: string[];
+	aktiverDienst?: string | null;
+	version?: string | null;
+	letzterFehler?: string | null;
+}
+
 export interface Unterordner {
 	id: string;
 	name: string;
