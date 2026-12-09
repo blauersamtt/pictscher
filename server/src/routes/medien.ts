@@ -16,6 +16,8 @@ const id = z.object({ id: z.string() });
 const ids = z.object({ ids: z.array(z.string().uuid()).min(1).max(5000) });
 /** Vorschaubilder ändern sich nur, wenn sich das Foto ändert; die Oberfläche hängt ?v=<aktualisiert_am> an. */
 const FUER_IMMER = 'private, max-age=31536000, immutable';
+/** Zeitleiste: Platzhalter-Zeit für Fotos ohne Aufnahmedatum (die Oberflächen schicken ihn als «vor» zurück). */
+const OHNE_DATUM = '0001-01-01T00:00:00.000Z';
 
 export async function medienRouten(app: FastifyInstance): Promise<void> {
   /** Alle Angaben zu einem Foto (für die Infoleiste im Betrachter). */
@@ -94,6 +96,27 @@ export async function medienRouten(app: FastifyInstance): Promise<void> {
     return { anzahl: await medienLoeschen(b, e.ids) };
   });
 
+  /**
+   * Welche dieser Fingerabdrücke (SHA-1, hex) liegen sicher auf dem NAS, und zwar so, dass ich sie sehe?
+   * Die App fragt das, bevor sie Fotos vom Handy löscht («Platz freigeben»).
+   */
+  app.post('/medien/abdruecke', async (req) => {
+    const b = angemeldet(req);
+    const e = pruefen(z.object({ abdruecke: z.array(z.string().regex(/^[0-9a-f]{40}$/i)).min(1).max(1000) }), req.body);
+    const gesucht = [...new Set(e.abdruecke.map((a) => a.toLowerCase()))].map((a) => Buffer.from(a, 'hex'));
+    const treffer = await db.selectFrom('medium as m')
+      .innerJoin('ordner as o', 'o.id', 'm.ordner_id')
+      .innerJoin('bibliothek as b', 'b.id', 'm.bibliothek_id')
+      .select(['m.fingerabdruck', 'm.id'])
+      .where('m.fingerabdruck', 'in', gesucht)
+      .where('m.vermisst_seit', 'is', null)
+      .where(sichtbarSql(b))
+      .execute();
+    const vorhanden: Record<string, string> = {};
+    for (const t of treffer) if (t.fingerabdruck) vorhanden[Buffer.from(t.fingerabdruck).toString('hex')] = t.id;
+    return { vorhanden };
+  });
+
   /** Zeitleiste: alle Fotos, die ich sehen darf, neueste zuerst, seitenweise. */
   app.get('/zeitleiste', async (req) => {
     const b = angemeldet(req);
@@ -110,11 +133,13 @@ export async function medienRouten(app: FastifyInstance): Promise<void> {
       .where('m.vermisst_seit', 'is', null)
       .where(sichtbarSql(b));
     if (q.favoriten) abfrage = abfrage.where('m.favorit', '=', true);
+    // Fotos ohne Datum zählen als «ganz alt»: so kommen sie am Schluss und lassen sich trotzdem seitenweise holen
+    const zeit = sql<Date>`coalesce(m.aufgenommen_am, ${OHNE_DATUM}::timestamptz)`;
     if (q.vor && q.vorId) {
       const vor = new Date(q.vor);
-      abfrage = abfrage.where(sql<boolean>`(m.aufgenommen_am, m.id) < (${vor}, ${q.vorId}::uuid)`);
+      abfrage = abfrage.where(sql<boolean>`(${zeit}, m.id) < (${vor}, ${q.vorId}::uuid)`);
     }
-    const medien = await abfrage.orderBy('m.aufgenommen_am', 'desc').orderBy('m.id', 'desc').limit(q.anzahl).execute();
+    const medien = await abfrage.orderBy(zeit, 'desc').orderBy('m.id', 'desc').limit(q.anzahl).execute();
     return { medien, mehr: medien.length === q.anzahl };
   });
 

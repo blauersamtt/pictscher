@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { vorschauUrl } from './api';
 	import { dauer } from './format';
+	import { t } from './sprache.svelte';
 	import Symbol from './Symbol.svelte';
 	import type { MediumKurz } from './typen';
 
@@ -13,13 +14,16 @@
 		auswahl = $bindable([]),
 		auswaehlen = false,
 		ziehbar = false,
-		oeffnen
+		oeffnen,
+		kontextmenue
 	}: {
 		medien: MediumKurz[];
 		auswahl?: string[];
 		auswaehlen?: boolean;
 		ziehbar?: boolean;
 		oeffnen: (index: number) => void;
+		/** Rechtsklick auf ein Foto */
+		kontextmenue?: (e: MouseEvent, index: number) => void;
 	} = $props();
 
 	let letzter = -1;
@@ -61,6 +65,7 @@
 			class="kachel"
 			class:gewaehlt={gewaehlt.has(m.id)}
 			onclick={(e) => klick(e, i)}
+			oncontextmenu={kontextmenue ? (e) => kontextmenue(e, i) : undefined}
 			draggable={ziehbar}
 			ondragstart={(e) => ziehen(e, m)}
 			title={m.dateiname}
@@ -79,7 +84,7 @@
 				class="haken"
 				role="checkbox"
 				aria-checked={gewaehlt.has(m.id)}
-				aria-label="Auswählen"
+				aria-label={t('Auswählen')}
 				tabindex="-1"
 				onclick={(e) => {
 					e.stopPropagation();

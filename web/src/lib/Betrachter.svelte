@@ -4,7 +4,8 @@
 	import { bytes, datumZeit } from './format';
 	import Symbol from './Symbol.svelte';
 	import type { Krume, MediumDetails, MediumKurz } from './typen';
-	import { fehlerMelden, geaendert, melden } from './zustand.svelte';
+	import { t } from './sprache.svelte';
+	import { fehlerMelden, geaendert, melden, ordnerName } from './zustand.svelte';
 
 	/**
 	 * Vollbild-Betrachter: Pfeiltasten/Wischen blättern, Esc schliesst, I = Infos, F = Favorit.
@@ -109,13 +110,13 @@
 
 	async function weg() {
 		if (!m || index === null) return;
-		if (!confirm(`„${m.dateiname}“ in den Papierkorb legen?`)) return;
+		if (!confirm(t('„{name}“ in den Papierkorb legen?', { name: m.dateiname }))) return;
 		try {
 			await post('/medien/loeschen', { ids: [m.id] });
 			const i = index;
 			medien.splice(i, 1);
 			index = medien.length ? Math.min(i, medien.length - 1) : null;
-			melden('In den Papierkorb gelegt.');
+			melden(t('In den Papierkorb gelegt.'));
 			geaendert();
 		} catch (f) {
 			fehlerMelden(f);
@@ -153,20 +154,20 @@
 		}}
 	>
 		<header>
-			<button class="knopf still rund hell" onclick={schliessen} title="Schliessen (Esc)"><Symbol name="schliessen" /></button>
+			<button class="knopf still rund hell" onclick={schliessen} title={t('Schliessen (Esc)')}><Symbol name="schliessen" /></button>
 			<div class="titel">
 				<b>{m.dateiname}</b>
 				<span>{datumZeit(m.aufgenommen_am)}</span>
 			</div>
 			<div class="werkzeuge">
-				<button class="knopf still rund hell" class:an={m.favorit} onclick={favorit} title="Favorit (F)">
+				<button class="knopf still rund hell" class:an={m.favorit} onclick={favorit} title={t('Favorit (F)')}>
 					<Symbol name="stern" gefuellt={m.favorit} />
 				</button>
-				<button class="knopf still rund hell" onclick={() => (diashowAb = index)} title="Diashow (S)"><Symbol name="diashow" /></button>
-				<a class="knopf still rund hell" href={originalUrl(m.id, true)} title="Original herunterladen"><Symbol name="herunterladen" /></a>
-				<button class="knopf still rund hell" class:an={infoOffen} onclick={() => (infoOffen = !infoOffen)} title="Infos (I)"><Symbol name="info" /></button>
+				<button class="knopf still rund hell" onclick={() => (diashowAb = index)} title={t('Diashow (S)')}><Symbol name="diashow" /></button>
+				<a class="knopf still rund hell" href={originalUrl(m.id, true)} title={t('Original herunterladen')}><Symbol name="herunterladen" /></a>
+				<button class="knopf still rund hell" class:an={infoOffen} onclick={() => (infoOffen = !infoOffen)} title={t('Infos (I)')}><Symbol name="info" /></button>
 				{#if darfLoeschen}
-					<button class="knopf still rund hell" onclick={weg} title="In den Papierkorb (Entf)"><Symbol name="papierkorb" /></button>
+					<button class="knopf still rund hell" onclick={weg} title={t('In den Papierkorb (Entf)')}><Symbol name="papierkorb" /></button>
 				{/if}
 			</div>
 		</header>
@@ -181,57 +182,57 @@
 				{/if}
 			{/key}
 			{#if index > 0}
-				<button class="pfeil links" onclick={() => blaettern(-1)} aria-label="Vorheriges"><Symbol name="links" groesse={28} /></button>
+				<button class="pfeil links" onclick={() => blaettern(-1)} aria-label={t('Vorheriges')}><Symbol name="links" groesse={28} /></button>
 			{/if}
 			{#if index < medien.length - 1}
-				<button class="pfeil rechts" onclick={() => blaettern(1)} aria-label="Nächstes"><Symbol name="rechts" groesse={28} /></button>
+				<button class="pfeil rechts" onclick={() => blaettern(1)} aria-label={t('Nächstes')}><Symbol name="rechts" groesse={28} /></button>
 			{/if}
 		</div>
 
 		{#if infoOffen}
 			<aside class="info">
-				<h3>Infos</h3>
+				<h3>{t('Infos')}</h3>
 				{#if !details}
-					<p class="leise">Lädt …</p>
+					<p class="leise">{t('Lädt …')}</p>
 				{:else}
 					<dl>
-						<dt>Datei</dt>
+						<dt>{t('Datei')}</dt>
 						<dd>{details.dateiname}<br /><span class="leise">{bytes(details.groesse)}{details.breite ? ` · ${details.breite} × ${details.hoehe}` : ''}</span></dd>
-						<dt>Aufgenommen</dt>
+						<dt>{t('Aufgenommen')}</dt>
 						<dd>{datumZeit(details.aufgenommen_am) || '–'}</dd>
 						{#if details.brotkrumen}
-							<dt>Ordner</dt>
+							<dt>{t('Ordner')}</dt>
 							<dd>
-								<a href="/ordner/{details.brotkrumen.at(-1)?.id}" onclick={schliessen}>{details.brotkrumen.map((k) => k.name).join(' / ')}</a>
+								<a href="/ordner/{details.brotkrumen.at(-1)?.id}" onclick={schliessen}>{details.brotkrumen.map((k) => ordnerName(k.id, k.name)).join(' / ')}</a>
 							</dd>
 						{/if}
 						{#if ki?.gesichter.length}
-							<dt>Personen</dt>
+							<dt>{t('Personen')}</dt>
 							<dd class="gesichter">
 								{#each ki.gesichter as g (g.id)}
 									{#if g.person}
-										<a class="chip" href="/leute/{g.person.id}" onclick={schliessen}><img src={gesichtUrl(g.id)} alt="" />{g.person.name ?? 'Unbenannt'}</a>
+										<a class="chip" href="/leute/{g.person.id}" onclick={schliessen}><img src={gesichtUrl(g.id)} alt="" />{g.person.name ?? t('Unbenannt')}</a>
 									{:else if benennen === g.id}
 										<form class="chip" onsubmit={(e) => gesichtBenennen(e, g.id)}>
 											<img src={gesichtUrl(g.id)} alt="" />
 											<!-- svelte-ignore a11y_autofocus -->
-											<input bind:value={neuerName} placeholder="Name" autofocus aria-label="Name der Person" />
+											<input bind:value={neuerName} placeholder={t('Name')} autofocus aria-label={t('Name der Person')} />
 										</form>
 									{:else}
-										<button class="chip" onclick={() => ((benennen = g.id), (neuerName = ''))}><img src={gesichtUrl(g.id)} alt="" />Wer ist das?</button>
+										<button class="chip" onclick={() => ((benennen = g.id), (neuerName = ''))}><img src={gesichtUrl(g.id)} alt="" />{t('Wer ist das?')}</button>
 									{/if}
 								{/each}
 							</dd>
 						{/if}
 						{#if details.kamera_modell}
-							<dt>Kamera</dt>
+							<dt>{t('Kamera')}</dt>
 							<dd>
 								{[details.kamera_marke, details.kamera_modell].filter(Boolean).join(' ')}
 								{#if details.objektiv}<br /><span class="leise">{details.objektiv}</span>{/if}
 							</dd>
 						{/if}
 						{#if details.blende || details.belichtung || details.iso}
-							<dt>Belichtung</dt>
+							<dt>{t('Belichtung')}</dt>
 							<dd class="mono">
 								{[details.blende && `ƒ/${details.blende}`, details.belichtung && `${details.belichtung} s`, details.iso && `ISO ${details.iso}`, details.brennweite && `${details.brennweite} mm`]
 									.filter(Boolean)
@@ -239,7 +240,7 @@
 							</dd>
 						{/if}
 						{#if details.breitengrad !== null && details.laengengrad !== null}
-							<dt>Ort</dt>
+							<dt>{t('Ort')}</dt>
 							<dd class="mono">
 								{#if ki?.ort || ki?.land}<span class="ortname">{[ki.ort, ki.land].filter(Boolean).join(', ')}</span><br />{/if}
 								<a href="https://www.openstreetmap.org/?mlat={details.breitengrad}&mlon={details.laengengrad}#map=15/{details.breitengrad}/{details.laengengrad}" target="_blank" rel="noreferrer"
@@ -248,12 +249,12 @@
 							</dd>
 						{/if}
 						{#if ki?.bildtext}
-							<dt>Text im Bild</dt>
+							<dt>{t('Text im Bild')}</dt>
 							<dd class="bildtext">{ki.bildtext.length > 240 ? ki.bildtext.slice(0, 240) + ' …' : ki.bildtext}</dd>
 						{/if}
 						{#if details.art === 'video'}
-							<dt>Video</dt>
-							<dd class="mono">{details.video_codec ?? '?'}{details.video_status === 'offen' ? ' · wird fürs Web umgewandelt …' : ''}</dd>
+							<dt>{t('Video')}</dt>
+							<dd class="mono">{details.video_codec ?? '?'}{details.video_status === 'offen' ? ` · ${t('wird fürs Web umgewandelt …')}` : ''}</dd>
 						{/if}
 					</dl>
 				{/if}

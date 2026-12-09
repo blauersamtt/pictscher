@@ -6,6 +6,7 @@
 	import { anzahl, monat, monatVon } from './format';
 	import Fotoraster from './Fotoraster.svelte';
 	import type { MediumKurz } from './typen';
+	import { t } from './sprache.svelte';
 	import { fehlerMelden, zustand } from './zustand.svelte';
 
 	/** Alle sichtbaren Fotos nach Monat, neueste zuerst. Lädt beim Scrollen nach. */
@@ -37,8 +38,9 @@
 			const letztes = medien.at(-1);
 			const q = new URLSearchParams({ anzahl: '300' });
 			if (favoriten) q.set('favoriten', '1');
-			if (letztes?.aufgenommen_am) {
-				q.set('vor', letztes.aufgenommen_am);
+			if (letztes) {
+				// Fotos ohne Datum kommen am Schluss; der Server zählt sie als «Jahr 1»
+				q.set('vor', letztes.aufgenommen_am ?? '0001-01-01T00:00:00.000Z');
 				q.set('vorId', letztes.id);
 			}
 			const r = await get<{ medien: MediumKurz[]; mehr: boolean }>(`/zeitleiste?${q}`);
@@ -77,25 +79,25 @@
 
 <main>
 	<header>
-		<h1>{favoriten ? 'Favoriten' : 'Zeitleiste'}</h1>
+		<h1>{favoriten ? t('Favoriten') : t('Zeitleiste')}</h1>
 		<p class="leise">{medien.length ? anzahl(medien.length, 'Foto', 'Fotos') + (mehr ? '+' : '') : ''}</p>
-		{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title="Diashow"><Symbol name="diashow" groesse={18} /><span class="text">Diashow</span></button>{/if}
+		{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title={t('Diashow')}><Symbol name="diashow" groesse={18} /><span class="text">{t('Diashow')}</span></button>{/if}
 	</header>
 
 	{#each gruppen as g (g.schluessel)}
 		<section>
-			<h2>{g.schluessel === 'Ohne Datum' ? g.schluessel : monat(g.schluessel)}</h2>
+			<h2>{g.schluessel === 'Ohne Datum' ? t('Ohne Datum') : monat(g.schluessel)}</h2>
 			<Fotoraster medien={g.medien} oeffnen={(i) => (offen = g.start + i)} />
 		</section>
 	{/each}
 
 	{#if !laedt && !medien.length}
 		<div class="leer">
-			<h2>{favoriten ? 'Noch keine Favoriten' : 'Noch keine Fotos'}</h2>
-			<p class="leise">{favoriten ? 'Markiere Fotos im Betrachter mit dem Stern (Taste F).' : 'Lade Fotos in einen Ordner hoch oder leg sie direkt auf dem NAS ab.'}</p>
+			<h2>{favoriten ? t('Noch keine Favoriten') : t('Noch keine Fotos')}</h2>
+			<p class="leise">{favoriten ? t('Markiere Fotos im Betrachter mit dem Stern (Taste F).') : t('Lade Fotos in einen Ordner hoch oder leg sie direkt auf dem NAS ab.')}</p>
 		</div>
 	{/if}
-	<div bind:this={ende} class="ende">{laedt ? 'Lädt …' : ''}</div>
+	<div bind:this={ende} class="ende">{laedt ? t('Lädt …') : ''}</div>
 </main>
 
 <Betrachter {medien} bind:index={offen} bind:diashowAb={dia} />

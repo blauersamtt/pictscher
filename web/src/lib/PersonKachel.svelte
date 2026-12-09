@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { gesichtUrl } from './api';
 	import { anzahl } from './format';
+	import { t } from './sprache.svelte';
 	import type { Person } from './typen';
 
 	/** Rundes Gesicht mit Name und Anzahl Fotos; führt zur Seite der Person. */
@@ -9,7 +10,7 @@
 
 <a class="person" class:klein class:versteckt={person.versteckt} href="/leute/{person.id}">
 	<img src={gesichtUrl(person.gesichtId)} alt="" loading="lazy" />
-	<span class="name" class:leise={!person.name}>{person.name ?? 'Unbenannt'}</span>
+	<span class="name" class:leise={!person.name}>{person.name ?? t('Unbenannt')}</span>
 	{#if !klein}<span class="leise anzahl">{anzahl(person.anzahl, 'Foto', 'Fotos')}</span>{/if}
 </a>
 

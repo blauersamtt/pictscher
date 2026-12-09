@@ -13,6 +13,7 @@ import 'package:workmanager/workmanager.dart';
 
 import '../api.dart';
 import '../speicher.dart';
+import '../sprache.dart';
 
 const backupAufgabe = 'pictscher-backup';
 
@@ -23,6 +24,8 @@ void hintergrundStart() {
     WidgetsFlutterBinding.ensureInitialized();
     DartPluginRegistrant.ensureInitialized();
     try {
+      // Der Stand des Backups erscheint in der App: in der gewählten Sprache schreiben
+      await spracheLaden();
       final speicher = await Speicher.laden();
       await BackupDienst(Api(speicher)).laufen();
     } catch (_) {
@@ -64,7 +67,7 @@ class BackupDienst {
     final wlan = netz.contains(ConnectivityResult.wifi) || netz.contains(ConnectivityResult.ethernet);
     final mobil = netz.contains(ConnectivityResult.mobile);
     if (!wlan && !mobil && !netz.contains(ConnectivityResult.vpn)) {
-      return (fotos: false, videos: false, grund: 'Kein Netz.');
+      return (fotos: false, videos: false, grund: tr('Kein Netz.'));
     }
     var laedt = false;
     try {
@@ -77,8 +80,14 @@ class BackupDienst {
     }
 
     final f = darf(e.fotos), v = darf(e.videos);
-    final art = wlan ? 'im WLAN' : 'über mobile Daten';
-    final grund = !f && !v ? 'Pausiert: Deine Regeln erlauben $art${laedt ? '' : ' ohne Ladekabel'} gerade kein Backup.' : '';
+    final grund = f || v
+        ? ''
+        : switch ((wlan, laedt)) {
+            (true, true) => tr('Pausiert: Deine Regeln erlauben im WLAN gerade kein Backup.'),
+            (true, false) => tr('Pausiert: Deine Regeln erlauben im WLAN ohne Ladekabel gerade kein Backup.'),
+            (false, true) => tr('Pausiert: Deine Regeln erlauben über mobile Daten gerade kein Backup.'),
+            (false, false) => tr('Pausiert: Deine Regeln erlauben über mobile Daten ohne Ladekabel gerade kein Backup.'),
+          };
     return (fotos: f, videos: v, grund: grund);
   }
 
@@ -133,23 +142,21 @@ class BackupDienst {
   Future<String> laufen({bool manuell = false, void Function(Fortschritt)? fortschritt}) async {
     await speicher.neuLaden();
     final e = speicher.backup;
-    if (!manuell && !e.aktiv) return 'Backup ist aus.';
-    if (api.token == null) return 'Nicht angemeldet.';
-    if (!e.alben.values.any((a) => a.aktiv)) return await _ende('Kein Album gewählt.');
+    if (!manuell && !e.aktiv) return tr('Backup ist aus.');
+    if (api.token == null) return tr('Nicht angemeldet.');
+    if (!e.alben.values.any((a) => a.aktiv)) return await _ende(tr('Kein Album gewählt.'));
     final recht = await PhotoManager.getPermissionState(
         requestOption: const PermissionRequestOption(
             androidPermission: AndroidPermission(type: RequestType.common, mediaLocation: true)));
-    if (!recht.hasAccess) return await _ende('Pictscher darf nicht auf deine Fotos zugreifen.');
+    if (!recht.hasAccess) return await _ende(tr('Pictscher darf nicht auf deine Fotos zugreifen.'));
 
     final darf = await erlaubt(e);
     if (!darf.fotos && !darf.videos) return await _ende(darf.grund);
 
-    if (!await _sperren()) return 'Läuft schon.';
+    if (!await _sperren()) return tr('Läuft schon.');
     try {
-      if (await api.verbindungFinden() == null) return await _ende('Server nicht erreichbar.');
-      final bereiche = await api.bereiche();
-      final eigen = bereiche.where((b) => b.art == 'eigen').firstOrNull;
-      if (eigen == null) return await _ende('Kein eigener Bereich auf dem Server gefunden.');
+      if (await api.verbindungFinden() == null) return await _ende(tr('Server nicht erreichbar.'));
+      final standard = await api.backupZiel();
 
       final liste = await offene(e, fotos: darf.fotos, videos: darf.videos);
       var neu = 0, doppelt = 0, fehler = 0;
@@ -163,7 +170,7 @@ class BackupDienst {
           await _verlaengern();
           final jetzt = await erlaubt(e);
           if ((asset.type == AssetType.image && !jetzt.fotos) || (asset.type == AssetType.video && !jetzt.videos)) {
-            return await _ende(jetzt.grund.isEmpty ? 'Pausiert.' : jetzt.grund, offen: liste.length - i);
+            return await _ende(jetzt.grund.isEmpty ? tr('Pausiert.') : jetzt.grund, offen: liste.length - i);
           }
         }
         final datei = await asset.originFile;
@@ -171,25 +178,26 @@ class BackupDienst {
         fortschritt?.call(Fortschritt(i, liste.length, name));
         if (datei == null) {
           fehler++;
-          letzterFehler = '$name: Datei nicht lesbar (liegt sie nur in der Cloud?)';
+          letzterFehler = tr('{name}: Datei nicht lesbar (liegt sie nur in der Cloud?)', {'name': name});
           continue;
         }
         final d = asset.createDateTime;
         final monat = '${d.year}/${_zwei(d.month)}';
-        final relpfad = wahl.zielId == null ? (wahl.nachMonat ? 'Handy/$monat' : 'Handy') : (wahl.nachMonat ? monat : '');
+        final unter = wahl.nachMonat ? monat : '';
+        final relpfad = wahl.zielId == null ? [standard.relpfad, unter].where((s) => s.isNotEmpty).join('/') : unter;
         try {
-          final r = await api.hochladen(wahl.zielId ?? eigen.ordnerId, datei, name, relpfad: relpfad);
+          final r = await api.hochladen(wahl.zielId ?? standard.ordnerId, datei, name, relpfad: relpfad);
           if (r.status == 'neu') neu++;
-          if (r.status == 'doppelt') doppelt++;
+          if (r.status == 'duplikat') doppelt++;
           if (r.status == 'uebersprungen') {
             fehler++;
-            letzterFehler = '$name: ${r.grund ?? 'übersprungen'}';
+            letzterFehler = '$name: ${r.grund ?? tr('übersprungen')}';
           } else {
-            await Speicher.gesichertMerken(asset.id);
+            await Speicher.gesichertMerken(asset.id, r.id);
           }
         } on ApiFehler catch (f) {
           if (f.code == 'offline' || f.abgemeldet) {
-            return await _ende(f.abgemeldet ? 'Abgemeldet: bitte neu anmelden.' : 'Verbindung verloren.',
+            return await _ende(f.abgemeldet ? tr('Abgemeldet: bitte neu anmelden.') : tr('Verbindung verloren.'),
                 offen: liste.length - i);
           }
           fehler++;
@@ -203,13 +211,15 @@ class BackupDienst {
       final gesamt = (await Speicher.gesichertLesen()).length;
       final rest = liste.length - neu - doppelt;
       final teile = <String>[
-        if (neu > 0) '$neu neu gesichert',
-        if (doppelt > 0) '$doppelt waren schon da',
-        if (fehler > 0) '$fehler nicht gesichert',
+        if (neu > 0) tr('{n} neu gesichert', {'n': neu}),
+        if (doppelt > 0) tr('{n} waren schon da', {'n': doppelt}),
+        if (fehler > 0) tr('{n} nicht gesichert', {'n': fehler}),
       ];
-      final meldung = teile.isEmpty ? 'Alles gesichert.' : '${teile.join(', ')}.';
+      final meldung = teile.isEmpty ? tr('Alles gesichert.') : '${teile.join(', ')}.';
       await speicher.backupStandSetzen(
-          fehler > 0 && letzterFehler != null ? '$meldung Zuletzt: $letzterFehler' : meldung,
+          fehler > 0 && letzterFehler != null
+              ? tr('{meldung} Zuletzt: {fehler}', {'meldung': meldung, 'fehler': letzterFehler})
+              : meldung,
           gesichert: gesamt,
           offen: rest);
       return meldung;

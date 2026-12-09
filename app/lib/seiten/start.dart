@@ -1,7 +1,8 @@
-// Hauptansicht mit vier Reitern: Ordner, Zeitleiste, Backup, Mehr.
+// Hauptansicht mit vier Reitern: Fotos (Handy und NAS), Ordner, Backup, Mehr.
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../sprache.dart';
 import 'backup.dart';
 import 'einstellungen.dart';
 import 'ordner.dart';
@@ -25,7 +26,7 @@ class _StartSeiteState extends State<StartSeite> {
       canPop: false,
       onPopInvokedWithResult: (hatGepoppt, _) {
         if (hatGepoppt) return;
-        if (_reiter == 0 && (_ordnerNavigator.currentState?.canPop() ?? false)) {
+        if (_reiter == 1 && (_ordnerNavigator.currentState?.canPop() ?? false)) {
           _ordnerNavigator.currentState!.pop();
         } else if (_reiter != 0) {
           setState(() => _reiter = 0);
@@ -35,11 +36,11 @@ class _StartSeiteState extends State<StartSeite> {
       },
       child: Scaffold(
         body: IndexedStack(index: _reiter, children: [
+          const ZeitleisteSeite(),
           Navigator(
             key: _ordnerNavigator,
             onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => const BereicheSeite()),
           ),
-          const ZeitleisteSeite(),
           const BackupSeite(),
           const EinstellungenSeite(),
         ]),
@@ -47,14 +48,14 @@ class _StartSeiteState extends State<StartSeite> {
           selectedIndex: _reiter,
           onDestinationSelected: (i) {
             // Nochmal auf «Ordner» tippen: zurück zur Übersicht
-            if (i == 0 && _reiter == 0) _ordnerNavigator.currentState?.popUntil((r) => r.isFirst);
+            if (i == 1 && _reiter == 1) _ordnerNavigator.currentState?.popUntil((r) => r.isFirst);
             setState(() => _reiter = i);
           },
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: 'Ordner'),
-            NavigationDestination(icon: Icon(Icons.photo_library_outlined), selectedIcon: Icon(Icons.photo_library), label: 'Zeitleiste'),
-            NavigationDestination(icon: Icon(Icons.backup_outlined), selectedIcon: Icon(Icons.backup), label: 'Backup'),
-            NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Mehr'),
+          destinations: [
+            NavigationDestination(icon: const Icon(Icons.photo_library_outlined), selectedIcon: const Icon(Icons.photo_library), label: tr('Fotos')),
+            NavigationDestination(icon: const Icon(Icons.folder_outlined), selectedIcon: const Icon(Icons.folder), label: tr('Ordner')),
+            NavigationDestination(icon: const Icon(Icons.backup_outlined), selectedIcon: const Icon(Icons.backup), label: tr('Backup')),
+            NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: tr('Mehr')),
           ],
         ),
       ),

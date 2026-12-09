@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { get, post, put } from './api';
-	import { anzahl } from './format';
+	import { anzahl, zahl } from './format';
 	import type { KiStand } from './typen';
+	import { t } from './sprache.svelte';
 	import { fehlerMelden, melden, zustand } from './zustand.svelte';
 
 	/** Stand der KI (für alle) und Schalter (für Admins). Aktualisiert sich, solange noch Fotos offen sind. */
@@ -18,10 +19,10 @@
 
 	$effect(() => {
 		laden();
-		const t = setInterval(() => {
+		const uhr = setInterval(() => {
 			if (stand?.offen) laden();
 		}, 5000);
-		return () => clearInterval(t);
+		return () => clearInterval(uhr);
 	});
 
 	async function setzen(werte: { an?: boolean; nurNachts?: boolean }) {
@@ -36,7 +37,7 @@
 	async function wiederholen() {
 		try {
 			const r = await post<{ anzahl: number }>('/ki/wiederholen');
-			melden(`${r.anzahl} Fotos werden nochmals angeschaut.`);
+			melden(t('{n} Fotos werden nochmals angeschaut.', { n: zahl(r.anzahl) }));
 			await laden();
 		} catch (f) {
 			fehlerMelden(f);
@@ -45,56 +46,60 @@
 
 	const gesamt = $derived(stand ? stand.offen + stand.fertig + stand.fehler : 0);
 	const prozent = $derived(stand && gesamt ? Math.round((stand.fertig / gesamt) * 100) : 0);
-	const GERAET: Record<string, string> = { cpu: 'Prozessor', gpu: 'Grafikkarte (GPU)', openvino: 'Intel-Grafik (OpenVINO)' };
+	const GERAET: Record<string, string> = $derived({ cpu: t('Prozessor'), gpu: t('Grafikkarte (GPU)'), openvino: t('Intel-Grafik (OpenVINO)') });
 </script>
 
 <section class="panel">
 	<h2>KI</h2>
 	{#if !stand}
-		<p class="leise">Lädt …</p>
+		<p class="leise">{t('Lädt …')}</p>
 	{:else if !stand.eingerichtet}
 		<p class="leise">
-			Die KI ist nicht eingerichtet. Sie erkennt Gesichter, findet Fotos über Worte („Hund am Strand“) und liest Text in Bildern, alles lokal auf deinem NAS.
-			Dafür braucht es den Container <span class="mono">pictscher-ki</span>; wie das geht, steht in der Anleitung.
+			{t('Die KI ist nicht eingerichtet. Sie erkennt Gesichter, findet Fotos über Worte („Hund am Strand“) und liest Text in Bildern, alles lokal auf deinem NAS.')}
+			{t('Dafür braucht es den Container pictscher-ki; wie das geht, steht in der Anleitung.')}
 		</p>
 	{:else}
 		<p>
 			{#if !stand.an}
-				<b>Ausgeschaltet.</b>
+				<b>{t('Ausgeschaltet.')}</b>
 			{:else if !stand.erreichbar}
-				<b class="warnung">Nicht erreichbar.</b> <span class="leise">Läuft der KI-Container? Pictscher versucht es jede Minute wieder.</span>
+				<b class="warnung">{t('Nicht erreichbar.')}</b> <span class="leise">{t('Läuft der KI-Container? Pictscher versucht es jede Minute wieder.')}</span>
 			{:else if stand.laedtModell}
-				Lädt das Modell <span class="mono">{stand.laedtModell}</span> herunter (nur beim ersten Mal) …
+				{t('Lädt das Modell {modell} herunter (nur beim ersten Mal) …', { modell: stand.laedtModell })}
 			{:else if stand.offen}
-				Schaut sich deine Fotos an: noch {stand.offen.toLocaleString('de-CH')} offen{stand.proMinute ? `, etwa ${stand.proMinute} pro Minute` : ''}.
+				{stand.proMinute
+					? t('Schaut sich deine Fotos an: noch {n} offen, etwa {m} pro Minute.', { n: zahl(stand.offen), m: stand.proMinute })
+					: t('Schaut sich deine Fotos an: noch {n} offen.', { n: zahl(stand.offen) })}
 			{:else}
-				Alle Fotos angeschaut.
+				{t('Alle Fotos angeschaut.')}
 			{/if}
-			{#if stand.erreichbar && stand.geraet}<span class="leise"> Rechnet auf: {GERAET[stand.geraet] ?? stand.geraet}.</span>{/if}
+			{#if stand.erreichbar && stand.geraet}<span class="leise"> {t('Rechnet auf: {geraet}.', { geraet: GERAET[stand.geraet] ?? stand.geraet })}</span>{/if}
 		</p>
 		{#if gesamt}
 			<div class="balken" title="{prozent} %"><span style:width="{prozent}%"></span></div>
 			<p class="leise klein">
-				{stand.fertig.toLocaleString('de-CH')} von {gesamt.toLocaleString('de-CH')} Fotos · {anzahl(stand.leute, 'Person', 'Personen')} erkannt{stand.fehler ? ` · ${stand.fehler} nicht lesbar` : ''}
+				{t('{i} von {n} Fotos', { i: zahl(stand.fertig), n: zahl(gesamt) })} · {t('{personen} erkannt', { personen: anzahl(stand.leute, 'Person', 'Personen') })}{stand.fehler
+					? ` · ${t('{n} nicht lesbar', { n: zahl(stand.fehler) })}`
+					: ''}
 			</p>
 		{/if}
 
 		{#if istAdmin}
 			<div class="schalter">
-				<label><input type="checkbox" checked={stand.an} onchange={(e) => setzen({ an: e.currentTarget.checked })} /> KI verwenden</label>
-				<label><input type="checkbox" checked={stand.nurNachts} onchange={(e) => setzen({ nurNachts: e.currentTarget.checked })} /> Sparmodus: nur nachts rechnen (1 bis 7 Uhr)</label>
-				{#if stand.fehler}<button class="knopf" onclick={wiederholen}>Nicht lesbare nochmals versuchen</button>{/if}
+				<label><input type="checkbox" checked={stand.an} onchange={(e) => setzen({ an: e.currentTarget.checked })} /> {t('KI verwenden')}</label>
+				<label><input type="checkbox" checked={stand.nurNachts} onchange={(e) => setzen({ nurNachts: e.currentTarget.checked })} /> {t('Sparmodus: nur nachts rechnen (1 bis 7 Uhr)')}</label>
+				{#if stand.fehler}<button class="knopf" onclick={wiederholen}>{t('Nicht lesbare nochmals versuchen')}</button>{/if}
 			</div>
 			{#if stand.dienste?.length}
 				<p class="leise klein mono">
-					{#each stand.dienste as d (d)}{d}{d === stand.aktiverDienst ? ' ← aktiv' : ''}{stand.version && d === stand.aktiverDienst ? ` (v${stand.version})` : ''}<br />{/each}
+					{#each stand.dienste as d (d)}{d}{d === stand.aktiverDienst ? ` ← ${t('aktiv')}` : ''}{stand.version && d === stand.aktiverDienst ? ` (v${stand.version})` : ''}<br />{/each}
 				</p>
 			{/if}
-			{#if stand.letzterFehler}<p class="leise klein">Letzter Fehler: {stand.letzterFehler}</p>{/if}
+			{#if stand.letzterFehler}<p class="leise klein">{t('Letzter Fehler: {fehler}', { fehler: stand.letzterFehler })}</p>{/if}
 		{/if}
 	{/if}
 	{#if stand && !stand.orte}
-		<p class="leise klein">Ortsnamen sind aus (Ortsliste fehlt im Image).</p>
+		<p class="leise klein">{t('Ortsnamen sind aus (Ortsliste fehlt im Image).')}</p>
 	{/if}
 </section>
 

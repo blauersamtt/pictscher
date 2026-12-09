@@ -40,6 +40,13 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Als Galerie wählbar: «Öffnen mit Pictscher» für Fotos und Videos -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
             <!-- Eintrag auf dem Startbildschirm von Android TV -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -58,6 +65,15 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- «Bearbeiten mit …»: welche Apps können Fotos und Videos bearbeiten? -->
+        <intent>
+            <action android:name="android.intent.action.EDIT"/>
+            <data android:mimeType="image/*"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.EDIT"/>
+            <data android:mimeType="video/*"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import statisch from '@fastify/static';
@@ -57,9 +58,19 @@ export async function appBauen() {
 
   // Die Weboberfläche (eine Single-Page-App): unbekannte Pfade bekommen index.html
   if (config.webPfad) {
-    await app.register(statisch, { root: config.webPfad, wildcard: false, index: ['index.html'], maxAge: '1h' });
+    await app.register(statisch, {
+      root: config.webPfad, wildcard: false, index: ['index.html'], cacheControl: false,
+      // Programmdateien mit Prüfsumme im Namen ändern sich nie; die Startseite immer frisch holen,
+      // sonst zeigt sie nach einem Update noch auf Dateien, die es nicht mehr gibt.
+      setHeaders: (antwort, pfad) => {
+        const datei = pfad.split(path.sep).join('/');
+        antwort.header('Cache-Control', datei.includes('/_app/immutable/') ? 'public, max-age=31536000, immutable'
+          : datei.endsWith('.html') ? 'no-cache' : 'public, max-age=3600');
+      },
+    });
     app.setNotFoundHandler((req, antwort) => {
-      if (req.method !== 'GET' || req.url.startsWith('/api/')) return antwort.code(404).send({ fehler: 'Nicht gefunden.' });
+      // Fehlende Programmdateien nie durch die Startseite ersetzen: der Browser würde sie sonst als Skript zwischenspeichern
+      if (req.method !== 'GET' || req.url.startsWith('/api/') || req.url.startsWith('/_app/')) return antwort.code(404).send({ fehler: 'Nicht gefunden.' });
       return antwort.header('Cache-Control', 'no-cache').sendFile('index.html');
     });
   }

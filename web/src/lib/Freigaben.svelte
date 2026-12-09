@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { get, put } from './api';
 	import Dialog from './Dialog.svelte';
+	import { t } from './sprache.svelte';
 	import { fehlerMelden, zustand } from './zustand.svelte';
 
 	/** Wer darf diesen Ordner (und alles darunter) sehen, hochladen, bearbeiten? */
@@ -18,11 +19,11 @@
 		benutzername: string;
 	}
 
-	const STUFEN = [
-		{ wert: 1, name: 'Ansehen', text: 'Fotos ansehen und herunterladen' },
-		{ wert: 2, name: 'Hochladen', text: 'zusätzlich Fotos hochladen und Ordner anlegen' },
-		{ wert: 3, name: 'Bearbeiten', text: 'zusätzlich umbenennen, verschieben, löschen, freigeben' }
-	];
+	const STUFEN = $derived([
+		{ wert: 1, name: t('Ansehen'), text: t('Fotos ansehen und herunterladen') },
+		{ wert: 2, name: t('Hochladen'), text: t('zusätzlich Fotos hochladen und Ordner anlegen') },
+		{ wert: 3, name: t('Bearbeiten'), text: t('zusätzlich umbenennen, verschieben, löschen, freigeben') }
+	]);
 
 	let freigaben: Freigabe[] = $state([]);
 	let personen: Person[] = $state([]);
@@ -58,8 +59,8 @@
 	}
 </script>
 
-<Dialog bind:offen titel="„{ordnerName}“ freigeben" breite={560}>
-	<p class="leise">Freigaben gelten für diesen Ordner und alle Unterordner.</p>
+<Dialog bind:offen titel={t('„{name}“ freigeben', { name: ordnerName })} breite={560}>
+	<p class="leise">{t('Freigaben gelten für diesen Ordner und alle Unterordner.')}</p>
 
 	{#if freigaben.length}
 		<ul>
@@ -69,19 +70,19 @@
 					<span class="wer"><b>{f.anzeigename}</b><span class="leise mono klein">{f.benutzername}</span></span>
 					<select class="eingabe" value={f.stufe} onchange={(e) => setzen(f.benutzerId, Number(e.currentTarget.value))}>
 						{#each STUFEN as s (s.wert)}<option value={s.wert}>{s.name}</option>{/each}
-						<option value={0}>Entfernen</option>
+						<option value={0}>{t('Entfernen')}</option>
 					</select>
 				</li>
 			{/each}
 		</ul>
 	{:else}
-		<p class="leer">Noch für niemanden freigegeben.</p>
+		<p class="leer">{t('Noch für niemanden freigegeben.')}</p>
 	{/if}
 
 	{#if waehlbar.length}
 		<div class="neu">
 			<select class="eingabe" bind:value={neuePerson}>
-				<option value="" disabled>Person wählen …</option>
+				<option value="" disabled>{t('Person wählen …')}</option>
 				{#each waehlbar as p (p.id)}<option value={p.id}>{p.anzeigename}</option>{/each}
 			</select>
 			<select class="eingabe" bind:value={neueStufe}>
@@ -93,16 +94,16 @@
 				onclick={async () => {
 					await setzen(neuePerson, neueStufe);
 					neuePerson = '';
-				}}>Freigeben</button
+				}}>{t('Freigeben')}</button
 			>
 		</div>
 		<p class="leise klein">{STUFEN.find((s) => s.wert === neueStufe)?.name}: {STUFEN.find((s) => s.wert === neueStufe)?.text}.</p>
 	{:else if personen.length <= 1}
-		<p class="leise klein">Es gibt noch keine weiteren Personen. Admins laden sie unter Einstellungen → Personen ein.</p>
+		<p class="leise klein">{t('Es gibt noch keine weiteren Personen. Admins laden sie unter Einstellungen → Personen ein.')}</p>
 	{/if}
 
 	{#snippet aktionen()}
-		<button class="knopf" onclick={() => (offen = false)}>Fertig</button>
+		<button class="knopf" onclick={() => (offen = false)}>{t('Fertig')}</button>
 	{/snippet}
 </Dialog>
 

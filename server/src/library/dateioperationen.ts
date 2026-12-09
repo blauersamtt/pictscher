@@ -265,7 +265,7 @@ export async function papierkorbAufraeumen(): Promise<number> {
 
 // ───────────────────────────── Hochladen ─────────────────────────────
 
-export type HochladeErgebnis = { status: 'neu'; id: string; name: string } | { status: 'duplikat' } | { status: 'uebersprungen'; grund: string };
+export type HochladeErgebnis = { status: 'neu'; id: string; name: string } | { status: 'duplikat'; id: string } | { status: 'uebersprungen'; grund: string };
 
 /**
  * Nimmt eine hochgeladene Datei an. relUnterpfad erlaubt ganze Ordner-Strukturen ("Ferien/Tag 1").
@@ -291,7 +291,7 @@ export async function dateiAufnehmen(b: Benutzer, zielId: string, relUnterpfad: 
     const doppelt = await db.selectFrom('medium').select('id').where('fingerabdruck', '=', abdruck).where('vermisst_seit', 'is', null).executeTakeFirst();
     if (doppelt) {
       await fs.rm(temp, { force: true });
-      return { status: 'duplikat' };
+      return { status: 'duplikat', id: doppelt.id };
     }
     const zielAbs = absolut(ziel.bib.pfad, zielRel);
     await fs.mkdir(zielAbs, { recursive: true });

@@ -1,8 +1,9 @@
-// «Mehr»: Konto, Verbindung, Abmelden.
+// «Mehr»: Konto, Verbindung, Sprache, Abmelden.
 import 'package:material_ui/material_ui.dart';
 
 import '../backup/dienst.dart';
 import '../main.dart';
+import '../sprache.dart';
 import '../ui.dart';
 
 class EinstellungenSeite extends StatefulWidget {
@@ -25,14 +26,20 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite> {
 
   Future<void> _abmelden() async {
     final ok = await bestaetigen(context,
-        titel: 'Abmelden?',
-        text: 'Das Backup hält an, bis du dich wieder anmeldest. Deine Fotos auf dem NAS bleiben, wie sie sind.',
-        knopf: 'Abmelden');
+        titel: tr('Abmelden?'),
+        text: tr('Das Backup hält an, bis du dich wieder anmeldest. Deine Fotos auf dem NAS bleiben, wie sie sind.'),
+        knopf: tr('Abmelden'));
     if (!ok || !mounted) return;
     final bereich = ApiBereich.von(context);
     await bereich.api.abmelden();
     await hintergrundEinrichten(false);
     bereich.anmeldungGeaendert();
+  }
+
+  Future<void> _spracheWaehlen(String? wahl) async {
+    if (wahl == null) return;
+    await spracheEinstellen(wahl);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -42,38 +49,53 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite> {
     final t = Theme.of(context);
     final adressen = api.speicher.adressen;
     return Scaffold(
-      appBar: AppBar(title: const Text('Mehr')),
+      appBar: AppBar(title: Text(tr('Mehr'))),
       body: ListView(children: [
         if (b != null)
           ListTile(
             leading: CircleAvatar(child: Text(b.anzeigename.isEmpty ? '?' : b.anzeigename[0].toUpperCase())),
             title: Text(b.anzeigename, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text('@${b.benutzername}${b.istAdmin ? ' · Admin' : ''}'),
+            subtitle: Text('@${b.benutzername}${b.istAdmin ? ' · ${tr('Admin')}' : ''}'),
           ),
         const Divider(),
         ListTile(
           leading: Icon(api.basis == null ? Icons.cloud_off_outlined : Icons.lan_outlined),
-          title: Text(api.basis == null ? 'Nicht verbunden' : 'Verbunden'),
-          subtitle: Text(api.basis ?? 'Weder Heimnetz noch Tailscale erreichbar'),
+          title: Text(api.basis == null ? tr('Nicht verbunden') : tr('Verbunden')),
+          subtitle: Text(api.basis ?? tr('Weder Heimnetz noch Tailscale erreichbar')),
           trailing: _prueft
               ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : IconButton(tooltip: 'Neu verbinden', icon: const Icon(Icons.refresh), onPressed: _verbindungPruefen),
+              : IconButton(tooltip: tr('Neu verbinden'), icon: const Icon(Icons.refresh), onPressed: _verbindungPruefen),
         ),
         if (adressen.length > 1)
           Padding(
             padding: const EdgeInsets.fromLTRB(72, 0, 16, 8),
-            child: Text('Bekannte Adressen:\n${adressen.join('\n')}',
+            child: Text('${tr('Bekannte Adressen:')}\n${adressen.join('\n')}',
                 style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
           ),
         const Divider(),
         ListTile(
+          leading: const Icon(Icons.translate),
+          title: Text(tr('Sprache')),
+          trailing: DropdownButton<String>(
+            value: spracheEinstellung,
+            underline: const SizedBox.shrink(),
+            onChanged: _spracheWaehlen,
+            items: [
+              DropdownMenuItem(value: 'auto', child: Text(tr('Automatisch'))),
+              // Jede Sprache in ihr selbst benannt: so findet man sie auch, wenn man die aktuelle nicht versteht
+              for (final s in Sprache.values) DropdownMenuItem(value: s.name, child: Text(sprachNamen[s]!)),
+            ],
+          ),
+        ),
+        const Divider(),
+        ListTile(
           leading: const Icon(Icons.logout),
-          title: const Text('Abmelden'),
+          title: Text(tr('Abmelden')),
           onTap: _abmelden,
         ),
         const SizedBox(height: 24),
         Center(
-          child: Text('Pictscher · ein zerokool-Projekt',
+          child: Text(tr('Pictscher · ein zerokool-Projekt'),
               style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
         ),
       ]),

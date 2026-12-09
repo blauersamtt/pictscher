@@ -1,27 +1,38 @@
-// Grosser Betrachter: wischen, zoomen, Videos abspielen, Favorit setzen.
+// Grosser Betrachter: wischen, zoomen, Videos abspielen, Favorit setzen, teilen, löschen.
+// Zeigt Fotos vom NAS, vom Handy und Dateien, die eine andere App geöffnet hat.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api.dart';
-import '../modelle.dart';
+import '../galerie/eintrag.dart';
+import '../galerie/handy.dart';
+import '../speicher.dart';
+import '../sprache.dart';
 import '../ui.dart';
 
 class Betrachter extends StatefulWidget {
   const Betrachter({
     super.key,
-    required this.medien,
+    required this.eintraege,
     required this.start,
     this.nachladen,
+    this.geaendert,
   });
 
   /// Dieselbe Liste wie in der Ansicht dahinter: wächst mit, wenn [nachladen] mehr holt.
-  final List<Medium> medien;
+  final List<Eintrag> eintraege;
   final int start;
   final Future<void> Function()? nachladen;
+
+  /// Etwas wurde gelöscht oder gesichert: die Ansicht dahinter neu zeichnen.
+  final VoidCallback? geaendert;
 
   @override
   State<Betrachter> createState() => _BetrachterState();
@@ -67,7 +78,7 @@ class _BetrachterState extends State<Betrachter> {
 
   void _diaWeiter() {
     if (!_dia || !mounted) return;
-    final naechste = _index + 1 < widget.medien.length ? _index + 1 : 0;
+    final naechste = _index + 1 < widget.eintraege.length ? _index + 1 : 0;
     if (naechste == 0) {
       _seiten.jumpToPage(0);
     } else {
@@ -81,7 +92,7 @@ class _BetrachterState extends State<Betrachter> {
 
   void _blaettern(int r) {
     final ziel = _index + r;
-    if (ziel < 0 || ziel >= widget.medien.length) return;
+    if (ziel < 0 || ziel >= widget.eintraege.length) return;
     _seiten.animateToPage(
       ziel,
       duration: const Duration(milliseconds: 250),
@@ -136,10 +147,11 @@ class _BetrachterState extends State<Betrachter> {
     super.dispose();
   }
 
-  Medium get _aktuell => widget.medien[_index];
+  Eintrag get _aktuell => widget.eintraege[_index];
 
   Future<void> _favorit() async {
-    final m = _aktuell;
+    final m = _aktuell.nas;
+    if (m == null) return;
     final neu = !m.favorit;
     setState(() => m.favorit = neu);
     try {
@@ -150,9 +162,96 @@ class _BetrachterState extends State<Betrachter> {
     }
   }
 
+  bool _beschaeftigt = false;
+
+  static String _ortText(Ort o) => switch (o) {
+        Ort.handy => tr('nur Handy'),
+        Ort.beide => tr('Handy und NAS'),
+        Ort.nas => tr('NAS'),
+        Ort.datei => tr('Datei'),
+      };
+
+  /// Teilt das Original: vom Handy direkt, vom NAS erst herunterladen.
+  Future<void> _teilen() async {
+    final e = _aktuell;
+    final api = apiVon(context);
+    setState(() => _beschaeftigt = true);
+    try {
+      File? datei = e.datei ?? await e.lokal?.originFile;
+      if (datei == null && e.nas != null) {
+        final r = await http.get(Uri.parse(api.originalUrl(e.nas!.id)), headers: api.kopf);
+        if (r.statusCode != 200) throw ApiFehler(tr('Das Original liess sich nicht laden.'));
+        final ordner = await getTemporaryDirectory();
+        datei = File('${ordner.path}/${e.nas!.dateiname}');
+        await datei.writeAsBytes(r.bodyBytes, flush: true);
+      }
+      if (datei != null) await teilen([datei]);
+    } catch (f) {
+      if (mounted) melden(context, f is ApiFehler ? f.meldung : tr('Teilen hat nicht geklappt.'));
+    } finally {
+      if (mounted) setState(() => _beschaeftigt = false);
+    }
+  }
+
+  Future<void> _aktion(String was) async {
+    final e = _aktuell;
+    switch (was) {
+      case 'bearbeiten':
+        if (!await bearbeitenMit(e.lokal!) && mounted) melden(context, tr('Keine App zum Bearbeiten gefunden.'));
+      case 'sichern':
+        setState(() => _beschaeftigt = true);
+        try {
+          await einzelnSichern(apiVon(context), e.lokal!);
+          e.gesichert = true;
+          if (mounted) melden(context, tr('Auf dem NAS gesichert.'));
+          widget.geaendert?.call();
+        } on ApiFehler catch (f) {
+          if (mounted) melden(context, f.meldung);
+        } finally {
+          if (mounted) setState(() => _beschaeftigt = false);
+        }
+      case 'handy':
+        // Android fragt selbst nach; ab Android 11 landet das Foto 30 Tage im Papierkorb
+        final weg = await handyLoeschen([e.lokal!]);
+        if (weg.isEmpty) return;
+        await Speicher.gesichertVergessen(weg);
+        e.lokal = null;
+        e.gesichert = false;
+        _entfernenWennLeer(e);
+      case 'nas':
+        final ja = await bestaetigen(context,
+            titel: tr('Vom NAS löschen?'),
+            text: e.lokal != null
+                ? tr('Das Foto kommt auf dem NAS in den Papierkorb. Auf dem Handy bleibt es.')
+                : tr('Das Foto kommt auf dem NAS in den Papierkorb und lässt sich dort 30 Tage lang zurückholen.'),
+            knopf: tr('Löschen'));
+        if (!ja || !mounted) return;
+        if (!await versuchen(context, () => apiVon(context).medienLoeschen([e.nas!.id]))) return;
+        e.nas = null;
+        e.gesichert = false;
+        _entfernenWennLeer(e);
+    }
+  }
+
+  /// Ist das Foto nirgends mehr, verschwindet es aus der Liste.
+  void _entfernenWennLeer(Eintrag e) {
+    if (e.lokal == null && e.nas == null && e.datei == null) {
+      widget.eintraege.remove(e);
+      if (widget.eintraege.isEmpty) {
+        widget.geaendert?.call();
+        Navigator.of(context).pop();
+        return;
+      }
+      _index = _index.clamp(0, widget.eintraege.length - 1);
+    }
+    widget.geaendert?.call();
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = _aktuell;
+    final zeit = m.zeit;
     return PopScope(
       // Zurück-Taste in der Diashow: erst die Diashow beenden
       canPop: !_dia,
@@ -176,18 +275,16 @@ class _BetrachterState extends State<Betrachter> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          m.aufgenommen == null
-                              ? m.dateiname
-                              : datumText(m.aufgenommen!),
+                          zeit == null ? m.name : datumText(zeit),
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         Text(
-                          m.aufgenommen == null
-                              ? '${_index + 1} von ${widget.medien.length}'
-                              : '${m.aufgenommen!.hour.toString().padLeft(2, '0')}:${m.aufgenommen!.minute.toString().padLeft(2, '0')} · ${m.dateiname}',
+                          zeit == null
+                              ? tr('{i} von {n}', {'i': _index + 1, 'n': widget.eintraege.length})
+                              : '${zeit.hour.toString().padLeft(2, '0')}:${zeit.minute.toString().padLeft(2, '0')} · ${m.name} · ${_ortText(m.ort)}',
                           style: const TextStyle(
                             fontSize: 12,
                             color: Colors.white70,
@@ -197,16 +294,36 @@ class _BetrachterState extends State<Betrachter> {
                     ),
                     actions: [
                       IconButton(
-                        tooltip: 'Diashow',
+                        tooltip: tr('Diashow'),
                         icon: const Icon(Icons.slideshow_outlined),
                         onPressed: _diaStarten,
                       ),
-                      IconButton(
-                        tooltip: m.favorit ? 'Kein Favorit mehr' : 'Favorit',
-                        icon: Icon(
-                          m.favorit ? Icons.favorite : Icons.favorite_border,
+                      if (m.nas != null)
+                        IconButton(
+                          tooltip: m.favorit ? tr('Kein Favorit mehr') : tr('Favorit'),
+                          icon: Icon(
+                            m.favorit ? Icons.favorite : Icons.favorite_border,
+                          ),
+                          onPressed: _favorit,
                         ),
-                        onPressed: _favorit,
+                      IconButton(
+                        tooltip: tr('Teilen'),
+                        icon: const Icon(Icons.share_outlined),
+                        onPressed: _beschaeftigt ? null : _teilen,
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: tr('Mehr'),
+                        onSelected: _aktion,
+                        itemBuilder: (_) => [
+                          if (m.lokal != null)
+                            PopupMenuItem(value: 'bearbeiten', child: ListTile(leading: const Icon(Icons.edit_outlined), title: Text(tr('Bearbeiten mit …')))),
+                          if (m.ort == Ort.handy)
+                            PopupMenuItem(value: 'sichern', child: ListTile(leading: const Icon(Icons.backup_outlined), title: Text(tr('Jetzt aufs NAS sichern')))),
+                          if (m.lokal != null)
+                            PopupMenuItem(value: 'handy', child: ListTile(leading: const Icon(Icons.phone_android), title: Text(tr('Vom Handy löschen')))),
+                          if (m.nas != null)
+                            PopupMenuItem(value: 'nas', child: ListTile(leading: const Icon(Icons.delete_outline), title: Text(tr('Vom NAS löschen')))),
+                        ],
                       ),
                     ],
                   )
@@ -214,33 +331,35 @@ class _BetrachterState extends State<Betrachter> {
             body: PageView.builder(
               controller: _seiten,
               physics: _gezoomt ? const NeverScrollableScrollPhysics() : null,
-              itemCount: widget.medien.length,
+              itemCount: widget.eintraege.length,
               onPageChanged: (i) {
                 setState(() {
                   _index = i;
                   _gezoomt = false;
                 });
                 _diaPlanen();
-                if (i > widget.medien.length - 10) {
+                if (i > widget.eintraege.length - 10) {
                   widget.nachladen?.call().then(
                     (_) => mounted ? setState(() {}) : null,
                   );
                 }
               },
               itemBuilder: (context, i) {
-                final x = widget.medien[i];
+                final x = widget.eintraege[i];
                 return GestureDetector(
                   onTap: () => _dia
                       ? _diaBeenden()
                       : setState(() => _leisten = !_leisten),
                   child: x.istVideo
                       ? _Video(
-                          medium: x,
+                          key: ValueKey(x.schluessel),
+                          eintrag: x,
                           aktiv: i == _index,
                           amEnde: i == _index && _dia ? _diaWeiter : null,
                         )
                       : _Foto(
-                          medium: x,
+                          key: ValueKey(x.schluessel),
+                          eintrag: x,
                           gezoomt: (z) => setState(() => _gezoomt = z),
                         ),
                 );
@@ -254,8 +373,8 @@ class _BetrachterState extends State<Betrachter> {
 }
 
 class _Foto extends StatefulWidget {
-  const _Foto({required this.medium, required this.gezoomt});
-  final Medium medium;
+  const _Foto({super.key, required this.eintrag, required this.gezoomt});
+  final Eintrag eintrag;
   final ValueChanged<bool> gezoomt;
 
   @override
@@ -291,12 +410,8 @@ class _FotoState extends State<_Foto> {
             fit: StackFit.expand,
             children: [
               // Erst das kleine Bild (meist schon im Zwischenspeicher), darüber das grosse
-              ServerBild(id: widget.medium.id, fit: BoxFit.contain),
-              ServerBild(
-                id: widget.medium.id,
-                gross: true,
-                fit: BoxFit.contain,
-              ),
+              EintragBild(eintrag: widget.eintrag, fit: BoxFit.contain),
+              EintragBild(eintrag: widget.eintrag, gross: true, fit: BoxFit.contain),
             ],
           ),
         ),
@@ -306,8 +421,8 @@ class _FotoState extends State<_Foto> {
 }
 
 class _Video extends StatefulWidget {
-  const _Video({required this.medium, required this.aktiv, this.amEnde});
-  final Medium medium;
+  const _Video({super.key, required this.eintrag, required this.aktiv, this.amEnde});
+  final Eintrag eintrag;
   final bool aktiv;
 
   /// Wird gerufen, wenn das Video zu Ende gespielt hat (Diashow geht dann weiter).
@@ -322,43 +437,53 @@ class _VideoState extends State<_Video> {
   String? _fehler;
   bool _gemeldet = false;
 
+  bool _gestartet = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_spieler == null) {
-      final api = apiVon(context);
-      _spieler =
-          VideoPlayerController.networkUrl(
-              Uri.parse(api.videoUrl(widget.medium.id)),
-              httpHeaders: api.kopf,
-            )
-            ..initialize()
-                .then((_) {
-                  if (!mounted) return;
-                  setState(() {});
-                  if (widget.aktiv) _spieler!.play();
-                })
-                .catchError((Object _) {
-                  if (mounted) {
-                    setState(
-                      () => _fehler =
-                          'Dieses Video lässt sich hier nicht abspielen.',
-                    );
-                  }
-                })
-            ..addListener(() {
-              if (!mounted) return;
-              setState(() {});
-              final w = _spieler!.value;
-              if (w.isInitialized &&
-                  !w.isPlaying &&
-                  w.duration > Duration.zero &&
-                  w.position >= w.duration &&
-                  !_gemeldet) {
-                _gemeldet = true;
-                widget.amEnde?.call();
-              }
-            });
+    if (!_gestartet) {
+      _gestartet = true;
+      _starten();
+    }
+  }
+
+  /// Vom Handy oder aus einer Datei direkt abspielen, sonst vom NAS streamen.
+  Future<void> _starten() async {
+    final e = widget.eintrag;
+    final api = apiVon(context);
+    VideoPlayerController s;
+    try {
+      final datei = e.datei ?? await e.lokal?.file;
+      if (datei != null) {
+        s = VideoPlayerController.file(datei);
+      } else if (e.nas != null) {
+        s = VideoPlayerController.networkUrl(Uri.parse(api.videoUrl(e.nas!.id)), httpHeaders: api.kopf);
+      } else {
+        throw StateError('keine Quelle');
+      }
+    } catch (_) {
+      if (mounted) setState(() => _fehler = tr('Dieses Video lässt sich hier nicht abspielen.'));
+      return;
+    }
+    if (!mounted) return;
+    _spieler = s;
+    s.addListener(() {
+      if (!mounted) return;
+      setState(() {});
+      final w = s.value;
+      if (w.isInitialized && !w.isPlaying && w.duration > Duration.zero && w.position >= w.duration && !_gemeldet) {
+        _gemeldet = true;
+        widget.amEnde?.call();
+      }
+    });
+    try {
+      await s.initialize();
+      if (!mounted) return;
+      setState(() {});
+      if (widget.aktiv) s.play();
+    } catch (_) {
+      if (mounted) setState(() => _fehler = tr('Dieses Video lässt sich hier nicht abspielen.'));
     }
   }
 
@@ -393,7 +518,7 @@ class _VideoState extends State<_Video> {
       return Stack(
         fit: StackFit.expand,
         children: [
-          ServerBild(id: widget.medium.id, gross: true, fit: BoxFit.contain),
+          EintragBild(eintrag: widget.eintrag, gross: true, fit: BoxFit.contain),
           const Center(child: CircularProgressIndicator()),
         ],
       );
