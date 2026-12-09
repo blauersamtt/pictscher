@@ -1,3 +1,6 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -29,11 +32,32 @@ android {
         versionName = flutter.versionName
     }
 
+    // Fester Schlüssel, damit jede neue APK die alte als Update ersetzt.
+    // Lokal aus android/key.properties, auf GitHub aus den Umgebungsvariablen PZ_SIGNATUR_*.
+    // Fehlt beides, wird mit dem Debug-Schlüssel signiert (nur zum Ausprobieren).
+    val schluessel = Properties().apply {
+        val datei = rootProject.file("key.properties")
+        if (datei.exists()) FileInputStream(datei).use { load(it) }
+        System.getenv("PZ_SIGNATUR_DATEI")?.let { put("storeFile", it) }
+        System.getenv("PZ_SIGNATUR_PASSWORT")?.let { put("storePassword", it); put("keyPassword", it) }
+        System.getenv("PZ_SIGNATUR_ALIAS")?.let { put("keyAlias", it) }
+    }
+    val mitSchluessel = schluessel.getProperty("storeFile") != null
+
+    signingConfigs {
+        if (mitSchluessel) {
+            create("release") {
+                storeFile = file(schluessel.getProperty("storeFile"))
+                storePassword = schluessel.getProperty("storePassword")
+                keyAlias = schluessel.getProperty("keyAlias") ?: "pictscher"
+                keyPassword = schluessel.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (mitSchluessel) "release" else "debug")
         }
     }
 }

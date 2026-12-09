@@ -14,6 +14,14 @@
   --pz-bernstein: #FF8A3D;    /* Signal auf dunklem Grund */
   --pz-tiefbernstein: #B4500F;/* Signal auf hellem Grund, auch Text (Kontrast 6.5:1 auf Paper) */
 
+  /* Blendenfarben – nur in der Marke und für grosse Markenflächen, nie in der Oberfläche */
+  --pz-blende-sonne: #FFB547;
+  --pz-blende-bernstein: #FF8A3D;
+  --pz-blende-koralle: #FF4F6D;
+  --pz-blende-magenta: #C24FE0;
+  --pz-blende-blau: #5468FF;
+  --pz-blende-tuerkis: #18C2B0;
+
   /* Graphit-Skala (neutral, leicht kühl wie zerokool) */
   --pz-graphit-950: #0B0D10;
   --pz-graphit-900: #121519;
