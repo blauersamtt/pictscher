@@ -9,7 +9,7 @@ import { medienLoeschen, medienVerschieben } from '../library/dateioperationen.j
 import { mediumMitRecht, RASTER_SPALTEN } from '../library/medium.js';
 import { brotkrumen, ordnerLaden, sichtbarSql } from '../library/rechte.js';
 import { videoPfad } from '../media/video.js';
-import { vorschauPfad } from '../media/vorschau.js';
+import { uhdErzeugen, vorschauPfad } from '../media/vorschau.js';
 import { angemeldet, dateiSenden, pruefen } from './hilfen.js';
 
 const id = z.object({ id: z.string() });
@@ -29,9 +29,20 @@ export async function medienRouten(app: FastifyInstance): Promise<void> {
 
   app.get('/medien/:id/vorschau/:groesse', async (req, antwort) => {
     const b = angemeldet(req);
-    const p = pruefen(z.object({ id: z.string(), groesse: z.enum(['klein', 'gross']) }), req.params);
+    const p = pruefen(z.object({ id: z.string(), groesse: z.enum(['klein', 'gross', 'uhd']) }), req.params);
     const m = await mediumMitRecht(b, p.id);
-    const datei = vorschauPfad(m.id, p.groesse);
+    if (p.groesse === 'uhd' && m.art !== 'video') {
+      const uhd = vorschauPfad(m.id, 'uhd');
+      if (!fs.existsSync(uhd)) {
+        try {
+          await uhdErzeugen(m.datei, m.id, m.art, m.mime);
+        } catch {
+          /* dann eben die normale grosse Vorschau */
+        }
+      }
+      if (fs.existsSync(uhd)) return dateiSenden(req, antwort, uhd, 'image/webp', { cache: FUER_IMMER });
+    }
+    const datei = vorschauPfad(m.id, p.groesse === 'uhd' ? 'gross' : p.groesse);
     if (!fs.existsSync(datei)) {
       // Noch nicht erzeugt (Auftrag noch nicht dran): jetzt sofort machen
       try {

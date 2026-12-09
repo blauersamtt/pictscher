@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { get, gesichtUrl, originalUrl, patch, post, videoUrl, vorschauUrl } from './api';
+	import { get, gesichtUrl, grosserBildschirm, originalUrl, patch, post, videoUrl, vorschauUrl } from './api';
+	import Diashow from './Diashow.svelte';
 	import { bytes, datumZeit } from './format';
 	import Symbol from './Symbol.svelte';
 	import type { Krume, MediumDetails, MediumKurz } from './typen';
@@ -12,8 +13,23 @@
 	let {
 		medien,
 		index = $bindable(null),
-		darfLoeschen = false
-	}: { medien: MediumKurz[]; index?: number | null; darfLoeschen?: boolean } = $props();
+		darfLoeschen = false,
+		diashowAb = $bindable(null)
+	}: { medien: MediumKurz[]; index?: number | null; darfLoeschen?: boolean; diashowAb?: number | null } = $props();
+
+	// Auf 4K-Fernsehern und Beamern: erst die normale Vorschau zeigen, dann die scharfe 4K-Fassung nachladen
+	const scharfLaden = grosserBildschirm();
+	let scharf: { id: string; src: string } | null = $state(null);
+	$effect(() => {
+		const aktuell = m;
+		if (!scharfLaden || !aktuell || aktuell.art === 'video') return;
+		const src = vorschauUrl(aktuell, 'uhd');
+		const bild = new Image();
+		bild.onload = () => {
+			if (m?.id === aktuell.id) scharf = { id: aktuell.id, src };
+		};
+		bild.src = src;
+	});
 
 	const m = $derived(index !== null ? medien[index] : null);
 	let infoOffen = $state(false);
@@ -107,13 +123,14 @@
 	}
 
 	function taste(e: KeyboardEvent) {
-		if (index === null) return;
+		if (index === null || diashowAb !== null) return;
 		if (e.target instanceof HTMLInputElement) return;
-		if (e.key === 'Escape') schliessen();
+		if (e.key === 'Escape' || e.key === 'BrowserBack' || e.key === 'GoBack' || e.key === 'Backspace') schliessen();
 		else if (e.key === 'ArrowRight') blaettern(1);
 		else if (e.key === 'ArrowLeft') blaettern(-1);
 		else if (e.key === 'i') infoOffen = !infoOffen;
 		else if (e.key === 'f') favorit();
+		else if (e.key === 's') diashowAb = index;
 		else if (e.key === 'Delete' && darfLoeschen) weg();
 		else return;
 		e.preventDefault();
@@ -145,6 +162,7 @@
 				<button class="knopf still rund hell" class:an={m.favorit} onclick={favorit} title="Favorit (F)">
 					<Symbol name="stern" gefuellt={m.favorit} />
 				</button>
+				<button class="knopf still rund hell" onclick={() => (diashowAb = index)} title="Diashow (S)"><Symbol name="diashow" /></button>
 				<a class="knopf still rund hell" href={originalUrl(m.id, true)} title="Original herunterladen"><Symbol name="herunterladen" /></a>
 				<button class="knopf still rund hell" class:an={infoOffen} onclick={() => (infoOffen = !infoOffen)} title="Infos (I)"><Symbol name="info" /></button>
 				{#if darfLoeschen}
@@ -159,7 +177,7 @@
 					<!-- svelte-ignore a11y_media_has_caption -->
 					<video src={videoUrl(m.id)} poster={vorschauUrl(m, 'gross')} controls autoplay playsinline></video>
 				{:else}
-					<img src={vorschauUrl(m, 'gross')} alt={m.dateiname} />
+					<img src={scharf?.id === m.id ? scharf.src : vorschauUrl(m, 'gross')} alt={m.dateiname} />
 				{/if}
 			{/key}
 			{#if index > 0}
@@ -242,6 +260,10 @@
 			</aside>
 		{/if}
 	</div>
+{/if}
+
+{#if diashowAb !== null && medien.length}
+	<Diashow {medien} start={Math.min(diashowAb, medien.length - 1)} beenden={() => (diashowAb = null)} />
 {/if}
 
 <style>

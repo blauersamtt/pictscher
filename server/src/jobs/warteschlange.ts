@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { sql } from 'kysely';
 import { db } from '../db/db.js';
+import { atempause, parallelGrenze } from './tempo.js';
 
 /**
  * Einfache Auftrags-Warteschlange in Postgres: überlebt Neustarts, braucht keinen extra Dienst.
@@ -13,6 +14,8 @@ interface Art {
   parallel: number;
   laufend: number;
   maxVersuche: number;
+  /** Rechenintensiv: hält sich an das Arbeitstempo (Pausen, weniger gleichzeitig). */
+  schonen: boolean;
 }
 
 const arten = new Map<string, Art>();
@@ -21,8 +24,8 @@ signal.setMaxListeners(100);
 let aktiv = false;
 let log: (text: string, fehler?: unknown) => void = () => {};
 
-export function registrieren(art: string, bearbeiter: Bearbeiter, parallel = 1, maxVersuche = 3): void {
-  arten.set(art, { bearbeiter, parallel, laufend: 0, maxVersuche });
+export function registrieren(art: string, bearbeiter: Bearbeiter, parallel = 1, maxVersuche = 3, schonen = false): void {
+  arten.set(art, { bearbeiter, parallel, laufend: 0, maxVersuche, schonen });
 }
 
 /** Neuen Auftrag einreihen. Gleiche offene Aufträge (gleiche Art und Nutzlast) werden nicht doppelt angelegt. */
@@ -54,8 +57,11 @@ async function arbeiter(name: string, art: Art): Promise<void> {
   art.laufend++;
   try {
     while (aktiv) {
+      // Im sanften Tempo tagsüber nur ein Arbeiter: überzählige hören hier auf
+      if (art.schonen && art.laufend > parallelGrenze(art.parallel)) break;
       const auftrag = await naechster(name);
       if (!auftrag) break;
+      const beginn = Date.now();
       try {
         await art.bearbeiter(auftrag.nutzlast);
         await db.updateTable('auftrag').set({ status: 'fertig', beendet_am: new Date() }).where('id', '=', auftrag.id).execute();
@@ -66,6 +72,7 @@ async function arbeiter(name: string, art: Art): Promise<void> {
           .set({ status: nochmal ? 'offen' : 'fehler', fehler: String((fehler as Error)?.message ?? fehler).slice(0, 2000), beendet_am: new Date() })
           .where('id', '=', auftrag.id).execute();
       }
+      if (art.schonen) await atempause(Date.now() - beginn);
     }
   } catch (fehler) {
     log(`Warteschlange ${name} gestört`, fehler);
@@ -77,7 +84,8 @@ async function arbeiter(name: string, art: Art): Promise<void> {
 function wecken(name: string): void {
   const art = arten.get(name);
   if (!art || !aktiv) return;
-  while (art.laufend < art.parallel) void arbeiter(name, art);
+  const grenze = art.schonen ? parallelGrenze(art.parallel) : art.parallel;
+  while (art.laufend < grenze) void arbeiter(name, art);
 }
 
 export async function starten(logger: typeof log): Promise<void> {

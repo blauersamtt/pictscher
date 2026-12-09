@@ -2,6 +2,7 @@
 	import { get, loeschen, patch, post, put } from '../../lib/api';
 	import Dialog from '../../lib/Dialog.svelte';
 	import KiEinstellungen from '../../lib/KiEinstellungen.svelte';
+	import { tvAnsichtAnwenden, tvWahl, type TvWahl } from '../../lib/raumnavigation';
 	import { anzahl, bytes, zeitpunkt } from '../../lib/format';
 	import Symbol from '../../lib/Symbol.svelte';
 	import { bereicheLaden, fehlerMelden, melden, zustand } from '../../lib/zustand.svelte';
@@ -34,6 +35,7 @@
 	}
 
 	const istAdmin = $derived(zustand.benutzer?.istAdmin ?? false);
+	let tv = $state<TvWahl>(tvWahl());
 
 	let status = $state<Status | null>(null);
 	let personen: Person[] = $state([]);
@@ -71,6 +73,36 @@
 		}, 3000);
 		return () => clearInterval(t);
 	});
+
+	// ── Arbeitstempo im Hintergrund ──
+	type Tempo = 'sanft' | 'normal' | 'voll';
+	interface Arbeitstempo {
+		tempo: Tempo;
+		videoHardware: 'aktiv' | 'aus' | 'nicht gefunden' | 'gestört';
+	}
+	let arbeitstempo = $state<Arbeitstempo | null>(null);
+	$effect(() => {
+		if (istAdmin) get<Arbeitstempo>('/arbeitstempo').then((t) => (arbeitstempo = t), fehlerMelden);
+	});
+	async function tempoWaehlen(t: Tempo) {
+		try {
+			arbeitstempo = await put<Arbeitstempo>('/arbeitstempo', { tempo: t });
+			melden('Arbeitstempo gespeichert.');
+		} catch (f) {
+			fehlerMelden(f);
+		}
+	}
+	const TEMPI: { wert: Tempo; titel: string; text: string }[] = [
+		{ wert: 'sanft', titel: 'Sanft (empfohlen)', text: 'Tagsüber gemächlich mit Pausen, damit das NAS kühl und leise bleibt. Nachts von 1 bis 7 Uhr zügiger.' },
+		{ wert: 'normal', titel: 'Normal', text: 'Tagsüber mit kurzen Pausen, nachts ohne.' },
+		{ wert: 'voll', titel: 'Volle Leistung', text: 'Ohne Pausen. Für das erste Einlesen, wenn Wärme und Lüfter egal sind.' }
+	];
+	const HARDWARE: Record<Arbeitstempo['videoHardware'], string> = {
+		aktiv: 'Videos werden mit der Grafikeinheit umgewandelt (spart viel Rechenleistung).',
+		aus: 'Videos werden mit dem Prozessor umgewandelt (abgeschaltet mit PZ_VIDEO_HARDWARE=aus).',
+		'nicht gefunden': 'Videos werden mit dem Prozessor umgewandelt. Tipp: Gerät /dev/dri an den Container geben, dann übernimmt die Grafikeinheit (siehe Anleitung).',
+		gestört: 'Die Grafikeinheit hat mehrmals versagt, Videos laufen über den Prozessor. Rechte von /dev/dri prüfen.'
+	};
 
 	const ARBEIT: Record<string, string> = { vorschau: 'Vorschaubilder', video: 'Videos umwandeln', abgleich: 'Änderungen übernehmen', vollscan: 'Ordner durchsuchen' };
 
@@ -217,6 +249,19 @@
 		</form>
 	</section>
 
+	<section class="panel">
+		<h2>Anzeige</h2>
+		<label class="feld">
+			<span>Fernseher-Ansicht</span>
+			<select class="eingabe" bind:value={tv} onchange={() => tvAnsichtAnwenden(tv)}>
+				<option value="auto">Automatisch (auf Smart-TVs an)</option>
+				<option value="an">An: grosse Schrift, Bedienung mit Fernbedienung</option>
+				<option value="aus">Aus</option>
+			</select>
+			<small>Gilt nur für dieses Gerät. Tipp für Fernseher und Beamer: Diashow mit der Taste S oder dem Knopf „Diashow“.</small>
+		</label>
+	</section>
+
 	{#if istAdmin}
 		<section class="panel">
 			<div class="kopf">
@@ -299,6 +344,22 @@
 			{#if istAdmin}<div><button class="knopf haupt">Speichern</button></div>{/if}
 		</form>
 	</section>
+
+	{#if istAdmin && arbeitstempo}
+		<section class="panel">
+			<h2>Hintergrundarbeit</h2>
+			<p class="leise">Wie stark Pictscher rechnen darf, um Vorschaubilder zu erstellen, Videos umzuwandeln und Fotos zu erkennen.</p>
+			<div class="tempi">
+				{#each TEMPI as t (t.wert)}
+					<label class="tempo" class:gewaehlt={arbeitstempo.tempo === t.wert}>
+						<input type="radio" name="tempo" value={t.wert} checked={arbeitstempo.tempo === t.wert} onchange={() => tempoWaehlen(t.wert)} />
+						<span><b>{t.titel}</b><small>{t.text}</small></span>
+					</label>
+				{/each}
+			</div>
+			<p class="leise">{HARDWARE[arbeitstempo.videoHardware]}</p>
+		</section>
+	{/if}
 
 	<KiEinstellungen />
 
@@ -483,5 +544,26 @@
 		dl {
 			grid-template-columns: 1fr;
 		}
+	}
+	.tempi {
+		display: grid;
+		gap: 8px;
+		margin: 12px 0;
+	}
+	.tempo {
+		display: flex;
+		gap: 10px;
+		align-items: flex-start;
+		padding: 10px 12px;
+		border: 1px solid var(--pz-linie);
+		border-radius: 10px;
+		cursor: pointer;
+	}
+	.tempo.gewaehlt {
+		border-color: var(--pz-akzent);
+	}
+	.tempo span {
+		display: grid;
+		gap: 2px;
 	}
 </style>

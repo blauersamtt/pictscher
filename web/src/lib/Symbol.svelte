@@ -26,6 +26,8 @@
 		menue: 'M4 7h16M4 12h16M4 17h16',
 		abmelden: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10',
 		video: 'M9 7.5v9l7.5-4.5z',
+		pause: 'M9 6.5v11M15 6.5v11',
+		diashow: 'M3.5 5.5h17v13h-17zM10 9v6l5-3z',
 		wiederherstellen: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4',
 		bild: 'M4 5h16v14H4zM4 15l4.5-4.5 4 4 2.5-2.5L20 17M15.5 9h.01',
 		suchen: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4',

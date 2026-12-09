@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import os from 'node:os';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { config, pfade } from '../config.js';
@@ -16,22 +17,80 @@ export function videoPfad(id: string): string {
   return path.join(pfade.video, id.slice(0, 2), `${id}.mp4`);
 }
 
+// Längere Seite bleibt, kürzere höchstens 1080 Pixel (Hoch- und Querformat)
+const BREITE = "'if(gt(iw,ih),-2,min(1080,iw))'";
+const HOEHE = "'if(gt(iw,ih),min(1080,ih),-2)'";
+const TON = ['-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart'];
+
+/** Umwandlung auf dem Prozessor (libx264): geht immer, kostet aber viel Rechenzeit. */
+export function softwareArgumente(datei: string, ziel: string, kerne: number): string[] {
+  return [
+    '-v', 'error', '-y', '-threads', String(kerne), '-i', datei,
+    '-map', '0:v:0', '-map', '0:a:0?',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
+    '-vf', `scale=${BREITE}:${HOEHE}`,
+    ...TON, ziel,
+  ];
+}
+
+/** Umwandlung auf der Grafikeinheit (VAAPI): Entschlüsseln, Verkleinern und Verschlüsseln ohne den Prozessor. */
+export function hardwareArgumente(datei: string, ziel: string, geraet: string): string[] {
+  return [
+    '-v', 'error', '-y',
+    '-hwaccel', 'vaapi', '-hwaccel_device', geraet, '-hwaccel_output_format', 'vaapi', '-i', datei,
+    '-map', '0:v:0', '-map', '0:a:0?',
+    '-vf', `scale_vaapi=w=${BREITE}:h=${HOEHE}:format=nv12`,
+    '-c:v', 'h264_vaapi', '-qp', '23',
+    ...TON, ziel,
+  ];
+}
+
+// Nach mehreren Fehlschlägen in Folge (fehlende Rechte, Treiber) nicht mehr versuchen
+let hardwareFehlerInFolge = 0;
+
+/** Das Grafikgerät für Videos, oder null (keins da, abgeschaltet oder kaputt). */
+export function videoGeraet(): string | null {
+  const wahl = config.videoHardware;
+  if (wahl === 'aus' || hardwareFehlerInFolge >= 3) return null;
+  const geraet = wahl === 'auto' ? '/dev/dri/renderD128' : wahl;
+  return fsSync.existsSync(geraet) ? geraet : null;
+}
+
+/** Für die Einstellungen: Läuft die Umwandlung über die Grafikeinheit? */
+export function videoHardwareStand(): 'aktiv' | 'aus' | 'nicht gefunden' | 'gestört' {
+  if (config.videoHardware === 'aus') return 'aus';
+  if (hardwareFehlerInFolge >= 3) return 'gestört';
+  return videoGeraet() ? 'aktiv' : 'nicht gefunden';
+}
+
 /**
  * Wandelt ein Video in H.264/AAC um, höchstens 1080p, für die Wiedergabe im Browser.
- * Das Original bleibt unangetastet. Hardware-Beschleunigung folgt (QuickSync, NVENC, VAAPI).
+ * Das Original bleibt unangetastet. Wenn möglich über die Grafikeinheit, sonst auf dem Prozessor.
  */
 export async function videoUmwandeln(datei: string, id: string): Promise<void> {
   const ziel = videoPfad(id);
   const temp = ziel + '.teil.mp4';
   await fs.mkdir(path.dirname(ziel), { recursive: true });
-  await new Promise<void>((ok, fehler) => {
-    const p = spawn(config.ffmpeg, [
-      '-v', 'error', '-y', '-threads', String(config.videoKerne), '-i', datei,
-      '-map', '0:v:0', '-map', '0:a:0?',
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
-      '-vf', "scale='if(gt(iw,ih),-2,min(1080,iw))':'if(gt(iw,ih),min(1080,ih),-2)'",
-      '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', temp,
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const geraet = videoGeraet();
+  if (geraet) {
+    try {
+      await ffmpeg(hardwareArgumente(datei, temp, geraet));
+      hardwareFehlerInFolge = 0;
+      await fs.rename(temp, ziel);
+      return;
+    } catch {
+      // z. B. ein Format, das die Grafikeinheit nicht kann: dieses Video auf dem Prozessor
+      hardwareFehlerInFolge++;
+      await fs.rm(temp, { force: true });
+    }
+  }
+  await ffmpeg(softwareArgumente(datei, temp, config.videoKerne));
+  await fs.rename(temp, ziel);
+}
+
+function ffmpeg(argumente: string[]): Promise<void> {
+  return new Promise<void>((ok, fehler) => {
+    const p = spawn(config.ffmpeg, argumente, { stdio: ['ignore', 'ignore', 'pipe'] });
     // Hintergrundarbeit: niedrigste Priorität, damit NAS, Web und andere Container flüssig bleiben
     if (p.pid) try { os.setPriority(p.pid, 19); } catch { /* nicht überall erlaubt */ }
     let fehlertext = '';
@@ -39,7 +98,6 @@ export async function videoUmwandeln(datei: string, id: string): Promise<void> {
     p.on('error', fehler);
     p.on('close', (code) => (code === 0 ? ok() : fehler(new Error(`ffmpeg ${code}: ${fehlertext}`))));
   });
-  await fs.rename(temp, ziel);
 }
 
 export async function videoLoeschen(id: string): Promise<void> {

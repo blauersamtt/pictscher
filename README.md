@@ -11,7 +11,8 @@ Pictscher ist ein selbst gehostetes Fotosystem für NAS und Heimserver: Weboberf
 - **Ordner zuerst.** Ordner und Unterordner legst du direkt in Pictscher an, verschiebst und benennst sie um. Jeder ist ein echter Ordner auf deinem NAS.
 - **Originale bleiben unangetastet.** Änderungen landen in `.xmp`-Begleitdateien, lesbar auch für Lightroom und digiKam.
 - **Alles lokal.** Gesichter, Haustiere, Suche in Worten, Text in Bildern, Karte. Nichts geht in die Cloud.
-- **Läuft auch auf schwachen NAS.** Mindestens 2 Kerne und 4 GB RAM. Die KI kann auf einen stärkeren PC ausgelagert werden.
+- **Läuft auch auf schwachen NAS.** Mindestens 2 Kerne und 4 GB RAM. Im Hintergrund rechnet Pictscher sanft mit Pausen, Videos wandelt die Grafikeinheit um (Intel QuickSync, AMD). Die KI kann auf einen stärkeren PC ausgelagert werden.
+- **Fernseher und Beamer.** Diashow mit Überblendung in 4K, Bedienung mit der Fernbedienung, Android-App auch auf Android TV.
 
 ## Installieren
 

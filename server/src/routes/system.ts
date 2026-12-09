@@ -7,6 +7,8 @@ import {
 import { config } from '../config.js';
 import { db, einstellungLesen, einstellungSchreiben } from '../db/db.js';
 import { stand } from '../jobs/warteschlange.js';
+import { TEMPI, tempo, tempoSetzen } from '../jobs/tempo.js';
+import { videoHardwareStand } from '../media/video.js';
 import { HttpFehler, konflikt } from '../lib/fehler.js';
 import { benutzerAnlegen, familieSicherstellen } from '../library/bibliotheken.js';
 import { angemeldet, nurAdmin, pruefen } from './hilfen.js';
@@ -135,6 +137,19 @@ export async function systemRouten(app: FastifyInstance): Promise<void> {
     const e = pruefen(z.object({ heimnetz: adresse, tailscale: adresse }), req.body);
     await einstellungSchreiben('adressen', e);
     return e;
+  });
+
+  // Wie stark Pictscher im Hintergrund rechnen darf (Vorschaubilder, Videos, KI)
+  app.get('/arbeitstempo', async (req) => {
+    nurAdmin(req);
+    return { tempo: tempo(), videoHardware: videoHardwareStand() };
+  });
+
+  app.put('/arbeitstempo', async (req) => {
+    nurAdmin(req);
+    const e = pruefen(z.object({ tempo: z.enum(TEMPI) }), req.body);
+    await tempoSetzen(e.tempo);
+    return { tempo: tempo(), videoHardware: videoHardwareStand() };
   });
 
   app.get('/status', async (req) => {
