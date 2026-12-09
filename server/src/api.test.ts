@@ -284,6 +284,49 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     expect((await holen('/leute', mia)).daten.leute.map((p: any) => p.name)).toEqual(['Grosi']);
   });
 
+  it('legt Hauptordner an, blendet sie aus und entfernt sie nur leer', async () => {
+    expect((await senden('/hauptordner', { name: 'Familie' })).status).toBe(409);
+    expect((await senden('/hauptordner', { name: 'a/b' })).status).toBe(400);
+    const r = await senden('/hauptordner', { name: 'Hochzeit', fuerAlle: false });
+    expect(r.status).toBe(200);
+    expect(await existiert('Hochzeit')).toBe(true);
+    expect((await senden('/hauptordner', { name: 'hochzeit' })).status).toBe(409);
+    let bereiche = (await holen('/bereiche')).daten.bereiche;
+    const eintrag = bereiche.find((x: any) => x.ordnerId === r.daten.id);
+    expect(eintrag).toMatchObject({ art: 'gemeinsam', name: 'Hochzeit', stufe: 3, ausgeblendet: false });
+    // Nur für mich: Mia sieht ihn nicht
+    expect((await holen('/bereiche', mia)).daten.bereiche.some((x: any) => x.ordnerId === r.daten.id)).toBe(false);
+
+    expect((await anfrage('PUT', `/bereiche/${r.daten.id}/ausgeblendet`, admin, { aus: true })).status).toBe(200);
+    bereiche = (await holen('/bereiche')).daten.bereiche;
+    expect(bereiche.find((x: any) => x.ordnerId === r.daten.id).ausgeblendet).toBe(true);
+    await anfrage('PUT', `/bereiche/${r.daten.id}/ausgeblendet`, admin, { aus: false });
+
+    await hochladen(r.daten.id, [{ name: 'fest.jpg', inhalt: bild(233) }]);
+    expect((await anfrage('DELETE', `/hauptordner/${r.daten.id}`, admin)).status).toBe(409);
+    expect((await anfrage('DELETE', `/hauptordner/${familie}`, admin)).status).toBe(400);
+    const leer = await senden('/hauptordner', { name: 'Leer' });
+    expect((await anfrage('DELETE', `/hauptordner/${leer.daten.id}`, admin)).status).toBe(200);
+    expect(await existiert('Leer')).toBe(false);
+  });
+
+  it('legt pro Person einen Backup-Ordner an, den nur sie (und Admins) sieht', async () => {
+    const ziel = (await senden('/backup/ziel', {}, mia)).daten.ordnerId;
+    expect(ziel).toMatch(/^[0-9a-f-]{36}$/);
+    expect((await senden('/backup/ziel', {}, mia)).daten.ordnerId).toBe(ziel);
+    const miaBackup = (await holen('/bereiche', mia)).daten.bereiche.find((x: any) => x.art === 'backup');
+    expect(miaBackup).toMatchObject({ ordnerId: ziel, name: 'Backup', stufe: 3 });
+
+    const adminZiel = (await senden('/backup/ziel', {})).daten.ordnerId;
+    expect(adminZiel).not.toBe(ziel);
+    const adminBackup = (await holen('/bereiche')).daten.bereiche.find((x: any) => x.art === 'backup');
+    expect(adminBackup.name).toBe('Backup');
+    const inhalt = (await holen(`/ordner/${adminBackup.ordnerId}`)).daten.unterordner.map((u: any) => u.id).sort();
+    expect(inhalt).toEqual([ziel, adminZiel].sort());
+    // Mia sieht den Ordner des Admins nicht
+    expect((await holen(`/ordner/${adminZiel}`, mia)).status).toBe(404);
+  });
+
   it('meldet den KI-Stand und lässt nur Admins die KI umstellen', async () => {
     const stand = (await holen('/ki/stand')).daten;
     expect(stand.eingerichtet).toBe(false); // im Test gibt es keinen KI-Dienst

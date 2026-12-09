@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../api.dart';
 import '../speicher.dart';
+import '../sprache.dart';
 
 const _rechtOption = PermissionRequestOption(
     androidPermission: AndroidPermission(type: RequestType.common, mediaLocation: true));
@@ -101,20 +102,20 @@ Future<bool> bearbeitenMit(AssetEntity foto) async {
   }
 }
 
-/// Sichert ein einzelnes Handy-Foto sofort, wie das Backup: `Meine Fotos/Handy/Jahr/Monat`.
+/// Sichert ein einzelnes Handy-Foto sofort, wie das Backup: `Backup/<Name>/Jahr/Monat`.
 /// Gibt die ID auf dem NAS zurück.
 Future<String?> einzelnSichern(Api api, AssetEntity foto) async {
   if (api.basis == null && await api.verbindungFinden() == null) {
-    throw ApiFehler('Der Server ist gerade nicht erreichbar.', code: 'offline');
+    throw ApiFehler(tr('Der Server ist gerade nicht erreichbar.'), code: 'offline');
   }
-  final eigen = (await api.bereiche()).where((b) => b.art == 'eigen').firstOrNull;
-  if (eigen == null) throw ApiFehler('Kein eigener Bereich auf dem Server gefunden.');
+  final ziel = await api.backupZiel();
   final datei = await foto.originFile;
-  if (datei == null) throw ApiFehler('Die Datei ist nicht lesbar (liegt sie nur in einer Cloud?).');
+  if (datei == null) throw ApiFehler(tr('Die Datei ist nicht lesbar (liegt sie nur in einer Cloud?).'));
   final d = foto.createDateTime;
-  final r = await api.hochladen(eigen.ordnerId, datei, await foto.titleAsync,
-      relpfad: 'Handy/${d.year}/${d.month.toString().padLeft(2, '0')}');
-  if (r.status == 'uebersprungen') throw ApiFehler(r.grund ?? 'Nicht gesichert.');
+  final monat = '${d.year}/${d.month.toString().padLeft(2, '0')}';
+  final r = await api.hochladen(ziel.ordnerId, datei, await foto.titleAsync,
+      relpfad: ziel.relpfad.isEmpty ? monat : '${ziel.relpfad}/$monat');
+  if (r.status == 'uebersprungen') throw ApiFehler(r.grund ?? tr('Nicht gesichert.'));
   await Speicher.gesichertMerken(foto.id, r.id);
   return r.id;
 }

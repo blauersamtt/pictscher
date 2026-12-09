@@ -6,12 +6,13 @@ import 'package:photo_manager/photo_manager.dart';
 
 import '../seiten/betrachter.dart';
 import '../speicher.dart';
+import '../sprache.dart';
 import '../ui.dart';
 import 'eintrag.dart';
 import 'handy.dart';
 
 /// Manche Fotos liegen in keinem benannten Ordner (direkt im Speicher).
-String albumName(AssetPathEntity a) => a.name.trim().isEmpty ? 'Ohne Album' : a.name;
+String albumName(AssetPathEntity a) => a.name.trim().isEmpty ? tr('Ohne Album') : a.name;
 
 /// Abschnitt «Auf diesem Handy» für die Ordner-Übersicht. Funktioniert auch ohne NAS.
 class HandyAlbenAbschnitt extends StatefulWidget {
@@ -48,15 +49,15 @@ class _HandyAlbenAbschnittState extends State<HandyAlbenAbschnitt> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 24, 4, 8),
-        child: Text('Auf diesem Handy', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+        child: Text(tr('Auf diesem Handy'), style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
       ),
       if (!_recht)
         Card(
           child: ListTile(
             leading: const Icon(Icons.phone_android),
-            title: const Text('Handy-Alben zeigen'),
-            subtitle: const Text('Dafür braucht Pictscher Zugriff auf deine Fotos.'),
-            trailing: TextButton(onPressed: () => _laden(fragen: true), child: const Text('Erlauben')),
+            title: Text(tr('Handy-Alben zeigen')),
+            subtitle: Text(tr('Dafür braucht Pictscher Zugriff auf deine Fotos.')),
+            trailing: TextButton(onPressed: () => _laden(fragen: true), child: Text(tr('Erlauben'))),
           ),
         )
       else if (alben == null)
@@ -64,7 +65,7 @@ class _HandyAlbenAbschnittState extends State<HandyAlbenAbschnitt> {
       else if (alben.isEmpty)
         Padding(
           padding: const EdgeInsets.all(8),
-          child: Text('Keine Fotos auf diesem Gerät.', style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
+          child: Text(tr('Keine Fotos auf diesem Gerät.'), style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
         )
       else
         for (final a in alben)
@@ -74,7 +75,7 @@ class _HandyAlbenAbschnittState extends State<HandyAlbenAbschnitt> {
             child: ListTile(
               leading: SizedBox(width: 48, height: 48, child: _AlbumBild(album: a.album)),
               title: Text(albumName(a.album), style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text('${a.anzahl} ${a.anzahl == 1 ? 'Foto' : 'Fotos und Videos'}'),
+              subtitle: Text(a.anzahl == 1 ? tr('1 Foto') : tr('{n} Fotos und Videos', {'n': a.anzahl})),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HandyAlbumSeite(album: a.album))),
             ),
@@ -175,7 +176,7 @@ class _HandyAlbumSeiteState extends State<HandyAlbumSeite> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: Text(
-                offen == 0 ? 'Alles auf dem NAS gesichert.' : '$offen noch nicht auf dem NAS gesichert.',
+                offen == 0 ? tr('Alles auf dem NAS gesichert.') : tr('{n} noch nicht auf dem NAS gesichert.', {'n': offen}),
                 style: TextStyle(color: t.colorScheme.onSurfaceVariant),
               ),
             ),

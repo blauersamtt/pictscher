@@ -7,6 +7,7 @@ import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
 import 'api.dart';
 import 'galerie/eintrag.dart';
 import 'main.dart';
+import 'sprache.dart';
 
 Api apiVon(BuildContext context) => ApiBereich.von(context).api;
 
@@ -95,10 +96,10 @@ class _FotoKachelState extends State<FotoKachel> {
     final e = widget.eintrag;
     final gewaehlt = widget.gewaehlt;
     final ort = switch (e.ort) {
-      Ort.handy => (Icons.cloud_off_outlined, 'Nur auf dem Handy, noch nicht gesichert'),
-      Ort.beide => (Icons.cloud_done_outlined, 'Auf dem Handy und auf dem NAS'),
-      Ort.nas => (Icons.cloud_outlined, 'Nur auf dem NAS'),
-      Ort.datei => (Icons.insert_drive_file_outlined, 'Datei'),
+      Ort.handy => (Icons.cloud_off_outlined, tr('Nur auf dem Handy, noch nicht gesichert')),
+      Ort.beide => (Icons.cloud_done_outlined, tr('Auf dem Handy und auf dem NAS')),
+      Ort.nas => (Icons.cloud_outlined, tr('Nur auf dem NAS')),
+      Ort.datei => (Icons.insert_drive_file_outlined, tr('Datei')),
     };
     return InkWell(
       onTap: widget.onTap,
@@ -181,9 +182,27 @@ String dauerText(int ms) {
   return '$m:${(s % 60).toString().padLeft(2, '0')}';
 }
 
-const _monate = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-String monatName(int m) => _monate[m - 1];
-String datumText(DateTime d) => '${d.day}. ${monatName(d.month)} ${d.year}';
+const _monate = {
+  Sprache.de: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
+  Sprache.fr: ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
+  Sprache.en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+};
+
+/// Monatsname in der aktuellen Sprache (französisch klein geschrieben, wie im Satz).
+String monatName(int m) => _monate[aktuelleSprache.value]![m - 1];
+
+/// «Dezember 2026» als Überschrift, auch auf Französisch mit grossem Anfang.
+String monatJahrText(DateTime d) {
+  final m = monatName(d.month);
+  return '${m[0].toUpperCase()}${m.substring(1)} ${d.year}';
+}
+
+/// DE «9. Dezember 2026», FR «9 décembre 2026» (1er für den Ersten), EN «December 9, 2026».
+String datumText(DateTime d) => switch (aktuelleSprache.value) {
+      Sprache.de => '${d.day}. ${monatName(d.month)} ${d.year}',
+      Sprache.fr => '${d.day == 1 ? '1er' : d.day} ${monatName(d.month)} ${d.year}',
+      Sprache.en => '${monatName(d.month)} ${d.day}, ${d.year}',
+    };
 
 /// Fehlermeldung mit «Nochmal»-Knopf, mitten auf der Seite.
 class FehlerHinweis extends StatelessWidget {
@@ -201,7 +220,7 @@ class FehlerHinweis extends StatelessWidget {
           const SizedBox(height: 12),
           Text(meldung, textAlign: TextAlign.center),
           const SizedBox(height: 16),
-          OutlinedButton(onPressed: nochmal, child: const Text('Nochmal versuchen')),
+          OutlinedButton(onPressed: nochmal, child: Text(tr('Nochmal versuchen'))),
         ]),
       ),
     );
@@ -209,7 +228,7 @@ class FehlerHinweis extends StatelessWidget {
 }
 
 /// Fragt einen Namen ab (neuer Ordner, umbenennen).
-Future<String?> nameAbfragen(BuildContext context, {required String titel, String start = '', String knopf = 'OK'}) {
+Future<String?> nameAbfragen(BuildContext context, {required String titel, String start = '', String? knopf}) {
   final feld = TextEditingController(text: start);
   return showDialog<String>(
     context: context,
@@ -219,26 +238,26 @@ Future<String?> nameAbfragen(BuildContext context, {required String titel, Strin
         controller: feld,
         autofocus: true,
         textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(hintText: 'Name'),
+        decoration: InputDecoration(hintText: tr('Name')),
         onSubmitted: (v) => Navigator.pop(c, v.trim()),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Abbrechen')),
-        FilledButton(onPressed: () => Navigator.pop(c, feld.text.trim()), child: Text(knopf)),
+        TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('Abbrechen'))),
+        FilledButton(onPressed: () => Navigator.pop(c, feld.text.trim()), child: Text(knopf ?? tr('OK'))),
       ],
     ),
   );
 }
 
-Future<bool> bestaetigen(BuildContext context, {required String titel, required String text, String knopf = 'OK'}) async {
+Future<bool> bestaetigen(BuildContext context, {required String titel, required String text, String? knopf}) async {
   final ja = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
       title: Text(titel),
       content: Text(text),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Abbrechen')),
-        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(knopf)),
+        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Abbrechen'))),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(knopf ?? tr('OK'))),
       ],
     ),
   );

@@ -13,10 +13,12 @@ import 'seiten/betrachter.dart';
 import 'seiten/anmelden.dart';
 import 'seiten/start.dart';
 import 'speicher.dart';
+import 'sprache.dart';
 import 'thema.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await spracheLaden();
   final speicher = await Speicher.laden();
   final api = Api(speicher);
   // Hintergrund-Backup nach jedem Start neu anmelden (überlebt so auch App-Updates)
@@ -34,15 +36,39 @@ class PictscherApp extends StatefulWidget {
   State<PictscherApp> createState() => _PictscherAppState();
 }
 
-class _PictscherAppState extends State<PictscherApp> {
+class _PictscherAppState extends State<PictscherApp> with WidgetsBindingObserver {
   late bool _angemeldet = widget.api.angemeldet;
   final _navigator = GlobalKey<NavigatorState>();
 
   void _anmeldungGeaendert() => setState(() => _angemeldet = widget.api.angemeldet);
 
+  /// Neue Sprache: die ganze Oberfläche neu zeichnen, auch Seiten weiter hinten im Stapel
+  /// und Widgets, die sonst nie neu gebaut würden (const).
+  void _spracheGeaendert() {
+    setState(() {});
+    void neu(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(neu);
+    }
+
+    WidgetsBinding.instance.rootElement?.visitChildren(neu);
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) => geraeteSpracheGeaendert();
+
+  @override
+  void dispose() {
+    aktuelleSprache.removeListener(_spracheGeaendert);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    aktuelleSprache.addListener(_spracheGeaendert);
+    WidgetsBinding.instance.addObserver(this);
     // Pictscher als Galerie: eine andere App öffnet ein Foto oder Video mit Pictscher
     system.setMethodCallHandler((call) async {
       if (call.method == 'ansehen') await _ansehen(call.arguments);
@@ -83,6 +109,10 @@ class _PictscherAppState extends State<PictscherApp> {
         debugShowCheckedModeBanner: false,
         theme: thema(Brightness.light),
         darkTheme: thema(Brightness.dark),
+        // Auch Datumswähler, Tooltips und «Zurück» von Flutter selbst in der gewählten Sprache
+        locale: spracheLocale,
+        supportedLocales: [for (final s in Sprache.values) Locale(s.name)],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: _angemeldet ? const StartSeite() : AnmeldeSeite(angemeldet: _anmeldungGeaendert),
       ),
     );

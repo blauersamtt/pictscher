@@ -22,7 +22,7 @@ class Regel {
       Regel(wlan: _wann(j?['wlan'] as String?, Wann.immer), mobil: _wann(j?['mobil'] as String?, Wann.laden));
 }
 
-/// Einstellung pro Handy-Album. Ohne eigenes Ziel: `Meine Fotos/Handy/Jahr/Monat`.
+/// Einstellung pro Handy-Album. Ohne eigenes Ziel: `Backup/<Name>/Jahr/Monat`.
 class AlbumWahl {
   AlbumWahl({this.aktiv = false, this.zielId, this.zielName, this.nachMonat = true});
   bool aktiv;

@@ -1,5 +1,7 @@
 // Datenmodelle, wie sie der Server unter /api liefert.
 
+import 'sprache.dart';
+
 /// Rechte-Stufen: 1 ansehen, 2 hochladen, 3 bearbeiten.
 const ansehen = 1, hochladen = 2, bearbeiten = 3;
 
@@ -19,10 +21,15 @@ class Benutzer {
 }
 
 class Bereich {
-  Bereich({required this.ordnerId, required this.name, required this.art, this.von, required this.stufe});
+  Bereich({required this.ordnerId, required this.name, required this.art, this.von, required this.stufe, this.ausgeblendet = false});
   final String ordnerId, name, art;
   final String? von;
   final int stufe;
+  /// In der Web-Seitenleiste ausgeblendet: dann auch in der App nicht in der Liste.
+  final bool ausgeblendet;
+
+  /// «Meine Fotos» gibt es nicht als Ordner auf dem NAS, darum darf es übersetzt werden.
+  String get anzeigename => anzeigeName(name);
 
   factory Bereich.aus(Map<String, dynamic> j) => Bereich(
         ordnerId: j['ordnerId'] as String,
@@ -30,8 +37,12 @@ class Bereich {
         art: j['art'] as String,
         von: j['von'] as String?,
         stufe: (j['stufe'] as num).toInt(),
+        ausgeblendet: j['ausgeblendet'] == true,
       );
 }
+
+/// Der eigene Bereich heisst auf dem Server «Meine Fotos»; alle anderen Namen sind echte Ordner.
+String anzeigeName(String name) => name == 'Meine Fotos' ? tr('Meine Fotos') : name;
 
 class Medium {
   Medium({
