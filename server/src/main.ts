@@ -13,6 +13,7 @@ import { alleBeenden, alleBeobachten } from './library/waechter.js';
 import { indexLaden, kiSchleife, kiStoppen } from './ki/analyse.js';
 import { orteNachtragen } from './ki/orte.js';
 import { leerePersonenLoeschen, verwaisteGesichterNachholen } from './ki/personen.js';
+import { tempoLaden } from './jobs/tempo.js';
 import { metadatenBeenden } from './media/metadaten.js';
 
 // Neue Ordner und Dateien so anlegen, dass man sie über die NAS-Freigabe weiter bearbeiten kann
@@ -59,6 +60,7 @@ try {
 
   bibliothekLogSetzen(log);
   bearbeiterRegistrieren();
+  await tempoLaden();
   await starten(log);
   await alleBeobachten(log);
   // Beim Start einmal alles abgleichen: fängt ab, was sich geändert hat, während Pictscher aus war

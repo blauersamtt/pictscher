@@ -273,4 +273,16 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     expect((await holen('/duplikate')).status).toBe(200);
     expect((await holen('/karte')).daten.punkte).toEqual([]);
   });
+
+  it('lässt nur Admins das Arbeitstempo umstellen und merkt es sich', async () => {
+    expect((await anfrage('GET', '/arbeitstempo', mia)).status).toBe(403);
+    const vorher = (await anfrage('GET', '/arbeitstempo', admin)).daten;
+    expect(vorher.tempo).toBe('sanft');
+    expect(['aktiv', 'aus', 'nicht gefunden', 'gestört']).toContain(vorher.videoHardware);
+    expect((await anfrage('PUT', '/arbeitstempo', mia, { tempo: 'voll' })).status).toBe(403);
+    expect((await anfrage('PUT', '/arbeitstempo', admin, { tempo: 'schnell' })).status).toBe(400);
+    expect((await anfrage('PUT', '/arbeitstempo', admin, { tempo: 'voll' })).daten.tempo).toBe('voll');
+    expect((await anfrage('GET', '/arbeitstempo', admin)).daten.tempo).toBe('voll');
+    await anfrage('PUT', '/arbeitstempo', admin, { tempo: 'sanft' });
+  });
 });

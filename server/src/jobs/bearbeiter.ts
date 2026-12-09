@@ -60,8 +60,8 @@ export function bearbeiterRegistrieren(): void {
   }, 1, 1);
   registrieren('vorschau', async (n) => {
     await vorschauMachen(String(n.id));
-  }, config.vorschauParallel, 2);
+  }, config.vorschauParallel, 2, true);
   registrieren('video', async (n) => {
     await videoMachen(String(n.id));
-  }, 1, 2);
+  }, 1, 2, true);
 }

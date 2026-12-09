@@ -27,6 +27,11 @@ export const config = {
    * Das NAS soll beim ersten Einlesen nicht heiss laufen. Jedes Vorschaubild rechnet nur auf einem Kern.
    */
   vorschauParallel: zahl(process.env.PZ_VORSCHAU_PARALLEL, Math.max(1, Math.min(3, Math.floor(os.availableParallelism() / 4)))),
+  /**
+   * Videos mit der Grafikeinheit umwandeln (Intel QuickSync / AMD über VAAPI): auto | aus | Gerätepfad.
+   * auto nimmt /dev/dri/renderD128, wenn es da ist, und fällt bei Problemen auf den Prozessor zurück.
+   */
+  videoHardware: process.env.PZ_VIDEO_HARDWARE ?? 'auto',
   /** Wie viele Kerne ffmpeg für ein Video nehmen darf. */
   videoKerne: zahl(process.env.PZ_VIDEO_KERNE, Math.max(1, Math.min(2, Math.floor(os.availableParallelism() / 4)))),
   /** Nur über HTTPS? Dann wird das Sitzungs-Cookie als secure markiert. */

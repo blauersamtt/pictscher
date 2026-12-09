@@ -31,6 +31,15 @@ img { display: block; }
 
 :focus-visible { outline: 2px solid var(--pz-akzent); outline-offset: 2px; }
 
+/* Fernseher-Ansicht (automatisch auf Smart-TVs, sonst in den Einstellungen): alles grösser, Fokus gut sichtbar
+   aus 3 Metern, Rand frei, weil viele Fernseher den äussersten Bildrand abschneiden (Overscan). */
+[data-tv] { zoom: 1.35; --kachel: 200px; }
+[data-tv] body { padding: 2.5vh 2.5vw; }
+[data-tv] :focus-visible { outline: 4px solid var(--pz-akzent); outline-offset: 3px; box-shadow: 0 0 0 8px color-mix(in srgb, var(--pz-akzent) 30%, transparent); }
+[data-tv] .kachel:focus-visible { outline-offset: -4px; z-index: 1; transform: scale(1.04); }
+/* Grosse Bildschirme auch ohne Fernseher-Ansicht: grössere Kacheln */
+@media (min-width: 2200px) { :root { --kachel: 220px; } }
+
 .leise { color: var(--pz-text-leise); }
 .mono { font-family: var(--pz-mono); }
 .klein { font-size: var(--pz-text-xs); }

@@ -13,9 +13,12 @@ sharp.cache(false);
 // Mehrere Vorschaubilder laufen parallel; jedes einzelne auf einem Kern, sonst teilen sich Dutzende Threads die CPU
 sharp.concurrency(1);
 
-export type Groesse = 'klein' | 'gross';
+export type Groesse = 'klein' | 'gross' | 'uhd';
 
-/** klein: Raster (kürzere Seite 384 px), gross: Betrachter (längere Seite 2048 px). */
+/**
+ * klein: Raster (kürzere Seite 384 px), gross: Betrachter (längere Seite 2048 px),
+ * uhd: Fernseher und Beamer in 4K (längere Seite 3840 px), entsteht erst, wenn jemand sie anschaut.
+ */
 export function vorschauPfad(id: string, groesse: Groesse): string {
   return path.join(pfade.vorschau, id.slice(0, 2), `${id}-${groesse}.webp`);
 }
@@ -75,6 +78,8 @@ async function quelleOeffnen(datei: string, id: string, art: MediumArt, mime: st
 
 /** Erzeugt beide Vorschaugrössen. Wirft bei Fehlern, damit der Auftrag als 'fehler' markiert wird. */
 export async function vorschauErzeugen(datei: string, id: string, art: MediumArt, mime: string | null, dauerMs: number | null): Promise<void> {
+  // Eine alte 4K-Fassung passt nicht mehr zur (geänderten) Datei; sie entsteht bei Bedarf neu
+  await fs.rm(vorschauPfad(id, 'uhd'), { force: true });
   const quelle = await quelleOeffnen(datei, id, art, mime, dauerMs);
   // Einmal drehen (EXIF-Ausrichtung) und als Zwischenbild halten
   const gedreht = await quelle.rotate().resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).toBuffer();
@@ -87,5 +92,26 @@ export async function vorschauErzeugen(datei: string, id: string, art: MediumArt
 }
 
 export async function vorschauLoeschen(id: string): Promise<void> {
-  await Promise.all([fs.rm(vorschauPfad(id, 'klein'), { force: true }), fs.rm(vorschauPfad(id, 'gross'), { force: true })]);
+  await Promise.all((['klein', 'gross', 'uhd'] as const).map((g) => fs.rm(vorschauPfad(id, g), { force: true })));
+}
+
+// 4K-Bilder nacheinander erzeugen (eine Diashow fragt immer das nächste Bild schon vorher an)
+let uhdKette: Promise<unknown> = Promise.resolve();
+const uhdLaufend = new Map<string, Promise<void>>();
+
+/** 4K-Fassung für Fernseher und Beamer. Videos haben keine; kleine Fotos bekommen einfach ihre Originalgrösse. */
+export function uhdErzeugen(datei: string, id: string, art: MediumArt, mime: string | null): Promise<void> {
+  const laufend = uhdLaufend.get(id);
+  if (laufend) return laufend;
+  const arbeit = uhdKette.then(async () => {
+    const quelle = await quelleOeffnen(datei, id, art, mime, null);
+    const ziel = vorschauPfad(id, 'uhd');
+    await fs.mkdir(path.dirname(ziel), { recursive: true });
+    await quelle.rotate().resize({ width: 3840, height: 3840, fit: 'inside', withoutEnlargement: true }).webp({ quality: 84 }).toFile(ziel + '.teil');
+    await fs.rename(ziel + '.teil', ziel);
+  });
+  const fertig = arbeit.finally(() => uhdLaufend.delete(id));
+  uhdKette = fertig.catch(() => {});
+  uhdLaufend.set(id, fertig);
+  return fertig;
 }
