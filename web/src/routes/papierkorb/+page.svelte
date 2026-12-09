@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { get, loeschen, post } from '../../lib/api';
 	import { anzahl, zeitpunkt } from '../../lib/format';
+	import { t } from '../../lib/sprache.svelte';
 	import Symbol from '../../lib/Symbol.svelte';
 	import { bereicheLaden, fehlerMelden, geaendert, melden } from '../../lib/zustand.svelte';
 
@@ -32,7 +33,7 @@
 	async function zurueck(e: Eintrag) {
 		try {
 			await post(`/papierkorb/${e.id}/wiederherstellen`);
-			melden(`„${name(e)}“ ist wieder da.`);
+			melden(t('„{name}“ ist wieder da.', { name: name(e) ?? '' }));
 			eintraege = eintraege.filter((x) => x.id !== e.id);
 			await bereicheLaden();
 			geaendert();
@@ -42,7 +43,7 @@
 	}
 
 	async function endgueltig(e: Eintrag) {
-		if (!confirm(`„${name(e)}“ endgültig löschen? Das lässt sich nicht rückgängig machen.`)) return;
+		if (!confirm(t('„{name}“ endgültig löschen? Das lässt sich nicht rückgängig machen.', { name: name(e) ?? '' }))) return;
 		try {
 			await loeschen(`/papierkorb/${e.id}`);
 			eintraege = eintraege.filter((x) => x.id !== e.id);
@@ -55,18 +56,18 @@
 	const tageBis = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000));
 </script>
 
-<svelte:head><title>Papierkorb · pictscher</title></svelte:head>
+<svelte:head><title>{t('Papierkorb')} · pictscher</title></svelte:head>
 
 <main>
 	<header>
-		<h1>Papierkorb</h1>
-		<p class="leise">Gelöschtes bleibt 30 Tage hier und lässt sich zurückholen. Danach wird es endgültig gelöscht.</p>
+		<h1>{t('Papierkorb')}</h1>
+		<p class="leise">{t('Gelöschtes bleibt 30 Tage hier und lässt sich zurückholen. Danach wird es endgültig gelöscht.')}</p>
 	</header>
 
 	{#if geladen && !eintraege.length}
 		<div class="leer panel">
 			<Symbol name="papierkorb" groesse={32} />
-			<p>Der Papierkorb ist leer.</p>
+			<p>{t('Der Papierkorb ist leer.')}</p>
 		</div>
 	{:else}
 		<ul>
@@ -77,12 +78,14 @@
 						<b>{name(e)}</b>
 						<span class="leise klein">
 							{e.bereich}/{e.urspruenglicher_pfad}
-							· {e.ist_ordner ? anzahl(e.anzahl_medien, 'Foto', 'Fotos') + ' · ' : ''}gelöscht {zeitpunkt(e.geloescht_am)}{e.von ? ` von ${e.von}` : ''}
+							· {e.ist_ordner ? anzahl(e.anzahl_medien, 'Foto', 'Fotos') + ' · ' : ''}{e.von
+								? t('gelöscht {zeit} von {name}', { zeit: zeitpunkt(e.geloescht_am), name: e.von })
+								: t('gelöscht {zeit}', { zeit: zeitpunkt(e.geloescht_am) })}
 						</span>
 					</div>
-					<span class="marke-pille">noch {tageBis(e.endgueltig_am)} Tage</span>
-					<button class="knopf" onclick={() => zurueck(e)}><Symbol name="wiederherstellen" groesse={18} />Zurückholen</button>
-					<button class="knopf still gefahr" onclick={() => endgueltig(e)}>Endgültig löschen</button>
+					<span class="marke-pille">{t('noch {tage}', { tage: anzahl(tageBis(e.endgueltig_am), 'Tag', 'Tage') })}</span>
+					<button class="knopf" onclick={() => zurueck(e)}><Symbol name="wiederherstellen" groesse={18} />{t('Zurückholen')}</button>
+					<button class="knopf still gefahr" onclick={() => endgueltig(e)}>{t('Endgültig löschen')}</button>
 				</li>
 			{/each}
 		</ul>

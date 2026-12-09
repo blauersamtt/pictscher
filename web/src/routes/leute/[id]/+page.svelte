@@ -7,6 +7,7 @@
 	import { anzahl } from '../../../lib/format';
 	import Fotoraster from '../../../lib/Fotoraster.svelte';
 	import Symbol from '../../../lib/Symbol.svelte';
+	import { t } from '../../../lib/sprache.svelte';
 	import type { MediumKurz, Person } from '../../../lib/typen';
 	import { fehlerMelden, geaendert, melden, zustand } from '../../../lib/zustand.svelte';
 
@@ -40,7 +41,7 @@
 		try {
 			await patch(`/leute/${person.id}`, { name: name.trim() || null });
 			person.name = name.trim() || null;
-			melden(person.name ? `Gespeichert: ${person.name}` : 'Name entfernt');
+			melden(person.name ? t('Gespeichert: {name}', { name: person.name }) : t('Name entfernt'));
 		} catch (f) {
 			fehlerMelden(f);
 		}
@@ -51,7 +52,7 @@
 		try {
 			await patch(`/leute/${person.id}`, { versteckt: !person.versteckt });
 			person.versteckt = !person.versteckt;
-			melden(person.versteckt ? 'Versteckt. Unter „Versteckte zeigen“ findest du die Person wieder.' : 'Wieder sichtbar.');
+			melden(person.versteckt ? t('Versteckt. Unter „Versteckte zeigen“ findest du die Person wieder.') : t('Wieder sichtbar.'));
 		} catch (f) {
 			fehlerMelden(f);
 		}
@@ -71,7 +72,7 @@
 		try {
 			await post(`/leute/${person.id}/zusammenfuehren`, { mitId: mit.id });
 			zusammenOffen = false;
-			melden('Zusammengeführt.');
+			melden(t('Zusammengeführt.'));
 			geaendert();
 		} catch (f) {
 			fehlerMelden(f);
@@ -79,22 +80,22 @@
 	}
 </script>
 
-<svelte:head><title>{person?.name ?? 'Person'} · pictscher</title></svelte:head>
+<svelte:head><title>{person?.name ?? t('Person')} · pictscher</title></svelte:head>
 
 <main>
-	<a class="zurueck leise" href="/leute"><Symbol name="links" groesse={16} /> Personen</a>
+	<a class="zurueck leise" href="/leute"><Symbol name="links" groesse={16} /> {t('Personen')}</a>
 	{#if person}
 		<header>
 			<img src={gesichtUrl(person.gesichtId)} alt="" />
 			<div class="kopf">
 				<form onsubmit={benennen}>
-					<input class="eingabe name" placeholder="Name eingeben" bind:value={name} onblur={() => benennen(new SubmitEvent('submit'))} aria-label="Name" maxlength="80" />
+					<input class="eingabe name" placeholder={t('Name eingeben')} bind:value={name} onblur={() => benennen(new SubmitEvent('submit'))} aria-label={t('Name')} maxlength="80" />
 				</form>
-				<p class="leise">{anzahl(medien.length, 'Foto', 'Fotos')} · Der Name gilt für die ganze Familie.</p>
+				<p class="leise">{anzahl(medien.length, 'Foto', 'Fotos')} · {t('Der Name gilt für die ganze Familie.')}</p>
 				<div class="knoepfe">
-					{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title="Diashow"><Symbol name="diashow" groesse={18} /><span class="text">Diashow</span></button>{/if}
-					<button class="knopf" onclick={zusammenOeffnen}><Symbol name="zusammen" groesse={16} /> Ist dieselbe wie …</button>
-					<button class="knopf" onclick={verstecken}><Symbol name="auge" groesse={16} /> {person.versteckt ? 'Wieder zeigen' : 'Verstecken'}</button>
+					{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title={t('Diashow')}><Symbol name="diashow" groesse={18} /><span class="text">{t('Diashow')}</span></button>{/if}
+					<button class="knopf" onclick={zusammenOeffnen}><Symbol name="zusammen" groesse={16} /> {t('Ist dieselbe wie …')}</button>
+					<button class="knopf" onclick={verstecken}><Symbol name="auge" groesse={16} /> {person.versteckt ? t('Wieder zeigen') : t('Verstecken')}</button>
 				</div>
 			</div>
 		</header>
@@ -105,17 +106,21 @@
 <Betrachter {medien} bind:index={offen} bind:diashowAb={dia} />
 
 {#if person}
-	<Dialog titel="Mit wem zusammenführen?" bind:offen={zusammenOffen}>
-		<p class="leise">Alle Fotos der gewählten Person kommen zu {person.name ?? 'dieser Person'}.</p>
+	<Dialog titel={t('Mit wem zusammenführen?')} bind:offen={zusammenOffen}>
+		<p class="leise">
+			{person.name
+				? t('Alle Fotos der gewählten Person kommen zu {name}.', { name: person.name })
+				: t('Alle Fotos der gewählten Person kommen zu dieser Person.')}
+		</p>
 		<div class="auswahl">
 			{#each andere as p (p.id)}
 				<button class="wahl" onclick={() => zusammenfuehren(p)}>
 					<img src={gesichtUrl(p.gesichtId)} alt="" loading="lazy" />
-					<span>{p.name ?? 'Unbenannt'}</span>
+					<span>{p.name ?? t('Unbenannt')}</span>
 					<small class="leise">{p.anzahl}</small>
 				</button>
 			{:else}
-				<p class="leise">Keine anderen Personen.</p>
+				<p class="leise">{t('Keine anderen Personen.')}</p>
 			{/each}
 		</div>
 	</Dialog>

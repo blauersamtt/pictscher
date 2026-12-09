@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { post } from '../../lib/api';
+	import { t } from '../../lib/sprache.svelte';
 	import type { Benutzer } from '../../lib/typen';
 	import { bereicheLaden, zustand } from '../../lib/zustand.svelte';
 
@@ -35,17 +36,17 @@
 			<h1>pictscher</h1>
 		</div>
 		<label class="feld">
-			<span>Benutzername</span>
+			<span>{t('Benutzername')}</span>
 			<input class="eingabe" bind:value={benutzername} autocomplete="username" autocapitalize="none" required />
 		</label>
 		<label class="feld">
-			<span>Passwort</span>
+			<span>{t('Passwort')}</span>
 			<input class="eingabe" type="password" bind:value={passwort} autocomplete="current-password" required />
 		</label>
 		{#if fehler}<p class="fehlertext">{fehler}</p>{/if}
-		<button class="knopf haupt gross" disabled={laeuft}>{laeuft ? 'Anmelden …' : 'Anmelden'}</button>
+		<button class="knopf haupt gross" disabled={laeuft}>{laeuft ? t('Anmelden …') : t('Anmelden')}</button>
 	</form>
-	<p class="leise klein fuss">Ein zerokool-Projekt</p>
+	<p class="leise klein fuss">{t('Ein zerokool-Projekt')}</p>
 </main>
 
 <style>

@@ -1,4 +1,5 @@
 import { get } from './api';
+import { bereichName } from './sprache.svelte';
 import type { Benutzer, Bereich } from './typen';
 
 /** Was die ganze Oberfläche wissen muss: wer angemeldet ist und welche Bereiche es gibt. */
@@ -8,6 +9,12 @@ export const zustand = $state({
 	/** Wird hochgezählt, wenn sich Ordner/Fotos geändert haben (z. B. nach dem Hochladen). Seiten laden dann neu. */
 	aenderung: 0
 });
+
+/** Anzeigename eines Ordners: Wurzeln von Bereichen wie «Meine Fotos» in der gewählten Sprache. */
+export function ordnerName(id: string, name: string): string {
+	const b = zustand.bereiche.find((x) => x.ordnerId === id);
+	return b ? bereichName(b) : name;
+}
 
 export async function bereicheLaden() {
 	const r = await get<{ bereiche: Bereich[] }>('/bereiche');

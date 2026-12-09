@@ -4,6 +4,7 @@
 	import Betrachter from '../../lib/Betrachter.svelte';
 	import { anzahl } from '../../lib/format';
 	import Karte from '../../lib/Karte.svelte';
+	import { spracheZustand, t } from '../../lib/sprache.svelte';
 	import type { MediumKurz } from '../../lib/typen';
 	import { fehlerMelden } from '../../lib/zustand.svelte';
 
@@ -39,25 +40,26 @@
 	}
 </script>
 
-<svelte:head><title>Orte · pictscher</title></svelte:head>
+<svelte:head><title>{t('Orte')} · pictscher</title></svelte:head>
 
 <main>
 	<header>
-		<h1>Orte</h1>
+		<h1>{t('Orte')}</h1>
 		<p class="leise">{punkte ? anzahl(punkte.length, 'Foto mit Ort', 'Fotos mit Ort') : ''}</p>
 	</header>
 
 	{#if punkte?.length}
-		<div class="kartenrahmen"><Karte {punkte} oeffnen={fotoOeffnen} /></div>
+		<!-- Die Karte wählt die Sprache der Ortsnamen beim Erstellen: nach einem Sprachwechsel neu aufbauen -->
+		<div class="kartenrahmen">{#key spracheZustand.aktuell}<Karte {punkte} oeffnen={fotoOeffnen} />{/key}</div>
 	{:else if punkte}
 		<div class="leer">
-			<h2>Noch keine Fotos mit Ort</h2>
-			<p class="leise">Fotos vom Handy mit eingeschaltetem Standort erscheinen hier auf der Karte.</p>
+			<h2>{t('Noch keine Fotos mit Ort')}</h2>
+			<p class="leise">{t('Fotos vom Handy mit eingeschaltetem Standort erscheinen hier auf der Karte.')}</p>
 		</div>
 	{/if}
 
 	{#if orte.length}
-		<h2>Alle Orte</h2>
+		<h2>{t('Alle Orte')}</h2>
 		<div class="orte">
 			{#each orte as o (o.land + (o.ort ?? ''))}
 				<button class="ort" onclick={() => goto(`/suche?q=${encodeURIComponent(o.ort ?? o.landName)}`)}>
@@ -67,7 +69,7 @@
 				</button>
 			{/each}
 		</div>
-		<p class="leise quelle">Ortsnamen: GeoNames (CC BY 4.0), offline bestimmt.</p>
+		<p class="leise quelle">{t('Ortsnamen: GeoNames (CC BY 4.0), offline bestimmt.')}</p>
 	{/if}
 </main>
 

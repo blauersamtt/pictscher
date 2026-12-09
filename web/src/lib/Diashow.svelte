@@ -2,6 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { grosserBildschirm, videoUrl, vorschauUrl } from './api';
 	import { datum } from './format';
+	import { t } from './sprache.svelte';
 	import Symbol from './Symbol.svelte';
 	import type { MediumKurz } from './typen';
 
@@ -154,7 +155,7 @@
 <svelte:window onkeydown={taste} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events (Tasten laufen über das ganze Fenster) -->
-<div class="dia" class:ruhig={!leisteSichtbar} bind:this={el} onmousemove={maus} onclick={zeigenLeiste} role="dialog" aria-label="Diashow" tabindex="-1">
+<div class="dia" class:ruhig={!leisteSichtbar} bind:this={el} onmousemove={maus} onclick={zeigenLeiste} role="dialog" aria-label={t('Diashow')} tabindex="-1">
 	{#each ebenen as e (e.id)}
 		{#if e.video}
 			<!-- svelte-ignore a11y_media_has_caption -->
@@ -169,15 +170,15 @@
 	{/if}
 
 	<div class="leiste" class:weg={!leisteSichtbar}>
-		<button class="knopf" onclick={() => weiter(-1)} aria-label="Vorheriges"><Symbol name="links" groesse={28} /></button>
-		<button class="knopf haupt" onclick={pauseUmschalten} aria-label={pause ? 'Weiter' : 'Pause'}>
+		<button class="knopf" onclick={() => weiter(-1)} aria-label={t('Vorheriges')}><Symbol name="links" groesse={28} /></button>
+		<button class="knopf haupt" onclick={pauseUmschalten} aria-label={pause ? t('Weiter') : t('Pause')}>
 			<Symbol name={pause ? 'video' : 'pause'} groesse={28} gefuellt={pause} />
 		</button>
-		<button class="knopf" onclick={() => weiter(1)} aria-label="Nächstes"><Symbol name="rechts" groesse={28} /></button>
-		<button class="knopf text" onclick={sekundenWechseln} title="Wie lange jedes Foto bleibt">{sekunden} s</button>
-		<button class="knopf text" class:an={zufall} onclick={zufallWechseln}>Gemischt</button>
+		<button class="knopf" onclick={() => weiter(1)} aria-label={t('Nächstes')}><Symbol name="rechts" groesse={28} /></button>
+		<button class="knopf text" onclick={sekundenWechseln} title={t('Wie lange jedes Foto bleibt')}>{sekunden} s</button>
+		<button class="knopf text" class:an={zufall} onclick={zufallWechseln}>{t('Gemischt')}</button>
 		<span class="zaehler">{pos + 1} / {reihenfolge.length}</span>
-		<button class="knopf" onclick={beenden} aria-label="Diashow beenden"><Symbol name="schliessen" groesse={28} /></button>
+		<button class="knopf" onclick={beenden} aria-label={t('Diashow beenden')}><Symbol name="schliessen" groesse={28} /></button>
 	</div>
 </div>
 

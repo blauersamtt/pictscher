@@ -1,4 +1,5 @@
 /** Verbindung zum Pictscher-Server. Alle Antworten sind JSON, Fehler haben { fehler, code }. */
+import { t } from './sprache.svelte';
 
 export class ApiFehler extends Error {
 	constructor(
@@ -27,7 +28,7 @@ export async function api<T = unknown>(pfad: string, optionen: { methode?: strin
 			credentials: 'same-origin'
 		});
 	} catch {
-		throw new ApiFehler(0, 'Pictscher ist gerade nicht erreichbar. Läuft der Server?', 'offline');
+		throw new ApiFehler(0, t('Pictscher ist gerade nicht erreichbar. Läuft der Server?'), 'offline');
 	}
 	const text = await r.text();
 	let j: { fehler?: string; code?: string } | null = null;
@@ -38,7 +39,7 @@ export async function api<T = unknown>(pfad: string, optionen: { methode?: strin
 	}
 	if (!r.ok) {
 		if (r.status === 401 && j?.code === 'nicht_angemeldet') beiAbmeldung();
-		throw new ApiFehler(r.status, j?.fehler ?? `Fehler ${r.status}`, j?.code);
+		throw new ApiFehler(r.status, j?.fehler ?? t('Fehler {status}', { status: r.status }), j?.code);
 	}
 	return j as T;
 }

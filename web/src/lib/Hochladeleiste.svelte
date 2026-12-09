@@ -1,12 +1,20 @@
 <script lang="ts">
 	import { bytes } from './format';
 	import { erledigteEntfernen, warteschlange, zusammenfassung } from './hochladen.svelte';
+	import { t } from './sprache.svelte';
 	import Symbol from './Symbol.svelte';
 
 	const s = $derived(zusammenfassung());
 	let aufgeklappt = $state(false);
 
-	const STATUS = { wartet: 'wartet', laeuft: 'lädt hoch', fertig: 'fertig', doppelt: 'schon vorhanden', uebersprungen: 'übersprungen', fehler: 'Fehler' };
+	const STATUS = $derived({
+		wartet: t('wartet'),
+		laeuft: t('lädt hoch'),
+		fertig: t('fertig'),
+		doppelt: t('schon vorhanden'),
+		uebersprungen: t('übersprungen'),
+		fehler: t('Fehler')
+	});
 </script>
 
 {#if warteschlange.offen && s.anzahl}
@@ -15,9 +23,11 @@
 			<Symbol name="hochladen" groesse={18} />
 			<span class="text">
 				{#if s.laeuft}
-					Lädt hoch · {s.fertig} von {s.anzahl}
+					{t('Lädt hoch · {i} von {n}', { i: s.fertig, n: s.anzahl })}
 				{:else}
-					Fertig · {s.anzahl - s.fehler - s.doppelt} neu{s.doppelt ? `, ${s.doppelt} schon vorhanden` : ''}{s.fehler ? `, ${s.fehler} Fehler` : ''}
+					{t('Fertig · {n} neu', { n: s.anzahl - s.fehler - s.doppelt })}{s.doppelt ? `, ${t('{n} schon vorhanden', { n: s.doppelt })}` : ''}{s.fehler
+						? `, ${t('{n} Fehler', { n: s.fehler })}`
+						: ''}
 				{/if}
 			</span>
 			{#if !s.laeuft}
@@ -25,7 +35,7 @@
 					class="zu"
 					role="button"
 					tabindex="0"
-					aria-label="Schliessen"
+					aria-label={t('Schliessen')}
 					onclick={(e) => {
 						e.stopPropagation();
 						erledigteEntfernen();
@@ -44,7 +54,7 @@
 					</li>
 				{/each}
 			</ul>
-			<p class="leise klein summe">{bytes(warteschlange.auftraege.reduce((x, a) => x + a.datei.size, 0))} insgesamt</p>
+			<p class="leise klein summe">{t('{groesse} insgesamt', { groesse: bytes(warteschlange.auftraege.reduce((x, a) => x + a.datei.size, 0)) })}</p>
 		{/if}
 	</section>
 {/if}

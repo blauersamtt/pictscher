@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { get } from '../../lib/api';
 	import PersonKachel from '../../lib/PersonKachel.svelte';
+	import { t } from '../../lib/sprache.svelte';
 	import type { KiStand, Person } from '../../lib/typen';
 	import { fehlerMelden, zustand } from '../../lib/zustand.svelte';
 
@@ -26,12 +27,12 @@
 	const unbenannt = $derived(leute.filter((p) => !p.name));
 </script>
 
-<svelte:head><title>Personen · pictscher</title></svelte:head>
+<svelte:head><title>{t('Personen')} · pictscher</title></svelte:head>
 
 <main>
 	<header>
-		<h1>Personen</h1>
-		<label class="leise schalter"><input type="checkbox" bind:checked={alle} /> Versteckte zeigen</label>
+		<h1>{t('Personen')}</h1>
+		<label class="leise schalter"><input type="checkbox" bind:checked={alle} /> {t('Versteckte zeigen')}</label>
 	</header>
 
 	{#if benannt.length}
@@ -40,8 +41,8 @@
 		</section>
 	{/if}
 	{#if unbenannt.length}
-		<h2>Noch ohne Namen</h2>
-		<p class="leise">Gib ihnen einen Namen, dann findest du sie auch über die Suche.</p>
+		<h2>{t('Noch ohne Namen')}</h2>
+		<p class="leise">{t('Gib ihnen einen Namen, dann findest du sie auch über die Suche.')}</p>
 		<section class="raster">
 			{#each unbenannt as p (p.id)}<PersonKachel person={p} />{/each}
 		</section>
@@ -49,14 +50,14 @@
 
 	{#if geladen && !leute.length}
 		<div class="leer">
-			<h2>Noch keine Personen erkannt</h2>
+			<h2>{t('Noch keine Personen erkannt')}</h2>
 			<p class="leise">
 				{#if stand && !stand.eingerichtet}
-					Die Gesichtserkennung braucht den KI-Dienst. Wie du ihn einrichtest, steht in der Anleitung.
+					{t('Die Gesichtserkennung braucht den KI-Dienst. Wie du ihn einrichtest, steht in der Anleitung.')}
 				{:else if stand && stand.offen > 0}
-					Die KI schaut sich gerade deine Fotos an ({stand.offen} noch offen). Personen erscheinen, sobald jemand auf mindestens drei Fotos ist.
+					{t('Die KI schaut sich gerade deine Fotos an ({n} noch offen). Personen erscheinen, sobald jemand auf mindestens drei Fotos ist.', { n: stand.offen })}
 				{:else}
-					Personen erscheinen, sobald jemand auf mindestens drei Fotos ist.
+					{t('Personen erscheinen, sobald jemand auf mindestens drei Fotos ist.')}
 				{/if}
 			</p>
 		</div>
