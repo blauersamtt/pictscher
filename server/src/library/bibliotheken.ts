@@ -92,6 +92,46 @@ export async function hauptordnerEntfernen(b: Benutzer, ordnerId: string): Promi
   await fs.rm(o.bib.pfad, { recursive: true, force: true });
 }
 
+/**
+ * Benennt einen Hauptordner um (selbst angelegte und «Familie»): der echte Ordner auf dem NAS
+ * bekommt den neuen Namen, Fotos, Freigaben und Gesichter bleiben, weil alles relativ gespeichert ist.
+ */
+export async function hauptordnerUmbenennen(bib: Bibliothek, wurzelId: string, roh: string): Promise<void> {
+  if (bib.art !== 'gemeinsam' && bib.art !== 'familie') throw ungueltig('Diesen Ordner kann man nicht umbenennen.');
+  const name = nameGueltig(roh);
+  if (name === bib.name) return;
+  const nurGross = name.toLowerCase() === bib.name.toLowerCase();
+  if (!nurGross) {
+    // «Familie» darf der Familienordner wieder heissen, sonst sind die Namen für Pictscher reserviert
+    const eigenerName = bib.art === 'familie' && name.toLowerCase() === 'familie';
+    if (RESERVIERT.has(name.toLowerCase()) && !eigenerName) throw konflikt(`Den Namen „${name}“ braucht Pictscher selbst.`);
+    const vergeben = await db.selectFrom('bibliothek').select('id').where('id', '<>', bib.id)
+      .where(sql<boolean>`lower(name) = lower(${name})`).where('art', 'in', ['familie', 'gemeinsam', 'backup']).executeTakeFirst();
+    if (vergeben) throw konflikt(`Einen Hauptordner „${name}“ gibt es schon.`);
+  }
+  const nach = path.join(path.dirname(bib.pfad), name);
+  if (!nurGross && (await fs.access(nach).then(() => true, () => false))) throw konflikt(`Einen Ordner „${name}“ gibt es auf dem NAS schon.`);
+  // Während des Umbenennens nicht beobachten (unter Windows hält der Wächter den Ordner sonst fest)
+  await nichtMehrBeobachten(bib.id);
+  try {
+    await fs.rename(bib.pfad, nach);
+  } catch (fehler) {
+    beobachten(bib, log);
+    throw fehler;
+  }
+  try {
+    await db.transaction().execute(async (tx) => {
+      await tx.updateTable('bibliothek').set({ name, pfad: nach }).where('id', '=', bib.id).execute();
+      await tx.updateTable('ordner').set({ name }).where('id', '=', wurzelId).execute();
+    });
+  } catch (fehler) {
+    await fs.rename(nach, bib.pfad).catch(() => {});
+    beobachten(bib, log);
+    throw fehler;
+  }
+  beobachten({ ...bib, name, pfad: nach }, log);
+}
+
 export async function backupSicherstellen(): Promise<Bibliothek> {
   const da = await db.selectFrom('bibliothek').selectAll().where('art', '=', 'backup').executeTakeFirst();
   if (da) return da;
