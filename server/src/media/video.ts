@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { config, pfade } from '../config.js';
@@ -25,12 +26,14 @@ export async function videoUmwandeln(datei: string, id: string): Promise<void> {
   await fs.mkdir(path.dirname(ziel), { recursive: true });
   await new Promise<void>((ok, fehler) => {
     const p = spawn(config.ffmpeg, [
-      '-v', 'error', '-y', '-i', datei,
+      '-v', 'error', '-y', '-threads', String(config.videoKerne), '-i', datei,
       '-map', '0:v:0', '-map', '0:a:0?',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
       '-vf', "scale='if(gt(iw,ih),-2,min(1080,iw))':'if(gt(iw,ih),min(1080,ih),-2)'",
       '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', temp,
     ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    // Hintergrundarbeit: niedrigste Priorität, damit NAS, Web und andere Container flüssig bleiben
+    if (p.pid) try { os.setPriority(p.pid, 19); } catch { /* nicht überall erlaubt */ }
     let fehlertext = '';
     p.stderr.on('data', (d) => (fehlertext = (fehlertext + d).slice(-2000)));
     p.on('error', fehler);

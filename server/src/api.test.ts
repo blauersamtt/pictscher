@@ -227,4 +227,50 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     // Nur Admins verwalten Personen
     expect((await holen('/benutzer', mia)).status).toBe(403);
   });
+
+  it('zeigt erkannte Personen nur, wenn man eines ihrer Fotos sehen darf', async () => {
+    const { db } = await import('./db/db.js');
+    const geheim = (await senden(`/ordner/${meine}/unterordner`, { name: 'Geheim' })).daten.id;
+    await hochladen(geheim, [{ name: 'g.jpg', inhalt: bild(9) }]);
+    const foto = (await holen(`/ordner/${geheim}`)).daten.medien[0].id;
+
+    // So, wie es die KI hinterlässt: eine Person mit einem Gesicht auf Noahs privatem Foto
+    const person = await db.insertInto('person').defaultValues().returning('id').executeTakeFirstOrThrow();
+    await db.insertInto('gesicht').values({
+      medium_id: foto, person_id: person.id, x: 0.1, y: 0.1, b: 0.3, h: 0.3, score: 0.9, vektor: Buffer.alloc(512),
+    }).execute();
+
+    expect((await anfrage('PATCH', `/leute/${person.id}`, admin, { name: 'Grosi' })).status).toBe(200);
+    const leute = (await holen('/leute')).daten.leute;
+    expect(leute.map((p: any) => p.name)).toContain('Grosi');
+    const suche = (await holen('/suche?q=grosi')).daten;
+    expect(suche.leute).toHaveLength(1);
+    expect(suche.medien.map((m: any) => m.id)).toContain(foto);
+    expect((await holen(`/medien/${foto}/ki`)).daten.gesichter[0].person.name).toBe('Grosi');
+
+    // Mia sieht das Foto nicht, also auch die Person nicht, nicht einmal über die Suche
+    expect((await holen('/leute', mia)).daten.leute).toHaveLength(0);
+    expect((await holen(`/leute/${person.id}`, mia)).status).toBe(404);
+    const miaSuche = (await holen('/suche?q=grosi', mia)).daten;
+    expect(miaSuche.leute).toHaveLength(0);
+    expect(miaSuche.medien).toHaveLength(0);
+    expect((await holen(`/medien/${foto}/ki`, mia)).status).toBe(404);
+
+    // Nach der Freigabe schon
+    const miaId = (await holen('/benutzer')).daten.benutzer.find((b: any) => b.benutzername === 'mia').id;
+    await anfrage('PUT', `/ordner/${geheim}/freigaben`, admin, { benutzerId: miaId, stufe: 1 });
+    expect((await holen('/leute', mia)).daten.leute.map((p: any) => p.name)).toEqual(['Grosi']);
+  });
+
+  it('meldet den KI-Stand und lässt nur Admins die KI umstellen', async () => {
+    const stand = (await holen('/ki/stand')).daten;
+    expect(stand.eingerichtet).toBe(false); // im Test gibt es keinen KI-Dienst
+    expect(typeof stand.offen).toBe('number');
+    expect((await holen('/suche?q=hund')).daten.kiAus).toBe(true);
+    expect((await anfrage('PUT', '/ki/einstellungen', mia, { nurNachts: true })).status).toBe(403);
+    expect((await anfrage('PUT', '/ki/einstellungen', admin, { nurNachts: true })).status).toBe(200);
+    expect((await holen('/ki/stand')).daten.nurNachts).toBe(true);
+    expect((await holen('/duplikate')).status).toBe(200);
+    expect((await holen('/karte')).daten.punkte).toEqual([]);
+  });
 });

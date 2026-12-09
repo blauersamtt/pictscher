@@ -1,0 +1,125 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { get } from '../../lib/api';
+	import Betrachter from '../../lib/Betrachter.svelte';
+	import { anzahl } from '../../lib/format';
+	import Fotoraster from '../../lib/Fotoraster.svelte';
+	import PersonKachel from '../../lib/PersonKachel.svelte';
+	import type { MediumKurz, Person } from '../../lib/typen';
+	import { fehlerMelden } from '../../lib/zustand.svelte';
+
+	/** Suche in Worten: Personen, Orte, Text im Bild, Dateinamen und Bildinhalt (KI). */
+	const q = $derived(page.url.searchParams.get('q')?.trim() ?? '');
+
+	let leute: Person[] = $state([]);
+	let medien: MediumKurz[] = $state([]);
+	let genau = $state(0);
+	let kiAus = $state(false);
+	let laedt = $state(false);
+	let offen: number | null = $state(null);
+
+	let lauf = 0;
+	$effect(() => {
+		const begriff = q;
+		const meiner = ++lauf;
+		leute = [];
+		medien = [];
+		if (!begriff) return;
+		laedt = true;
+		get<{ leute: Person[]; medien: MediumKurz[]; genau: number; kiAus: boolean }>(`/suche?q=${encodeURIComponent(begriff)}`)
+			.then((r) => {
+				if (meiner !== lauf) return;
+				leute = r.leute;
+				medien = r.medien;
+				genau = r.genau;
+				kiAus = r.kiAus;
+			})
+			.catch(fehlerMelden)
+			.finally(() => {
+				if (meiner === lauf) laedt = false;
+			});
+	});
+</script>
+
+<svelte:head><title>{q ? `${q} · ` : ''}Suche · pictscher</title></svelte:head>
+
+<main>
+	<header>
+		<h1>{q ? `„${q}“` : 'Suche'}</h1>
+		<p class="leise">{laedt ? 'Sucht …' : q ? anzahl(medien.length, 'Treffer', 'Treffer') : ''}</p>
+	</header>
+
+	{#if !q}
+		<p class="leise">Tippe links oben, was auf dem Foto sein soll: „Hund am Strand“, „Geburtstagskuchen“, einen Namen, einen Ort oder Text, der auf dem Bild steht.</p>
+	{/if}
+
+	{#if leute.length}
+		<section class="leute">
+			{#each leute as p (p.id)}<PersonKachel person={p} klein />{/each}
+		</section>
+	{/if}
+
+	{#if medien.length}
+		{#if genau > 0 && genau < medien.length}
+			<h2>Genaue Treffer</h2>
+			<Fotoraster medien={medien.slice(0, genau)} oeffnen={(i) => (offen = i)} />
+			<h2>Ähnlich</h2>
+			<Fotoraster medien={medien.slice(genau)} oeffnen={(i) => (offen = genau + i)} />
+		{:else}
+			<Fotoraster {medien} oeffnen={(i) => (offen = i)} />
+		{/if}
+	{:else if q && !laedt}
+		<div class="leer">
+			<h2>Nichts gefunden</h2>
+			<p class="leise">Versuch es mit anderen Worten, auf Deutsch oder Englisch.</p>
+		</div>
+	{/if}
+
+	{#if kiAus && q && !laedt}
+		<p class="hinweis leise">Die Suche nach Bildinhalten braucht den KI-Dienst. Er ist gerade nicht erreichbar, darum siehst du nur Treffer nach Namen, Orten und Text.</p>
+	{/if}
+</main>
+
+<Betrachter {medien} bind:index={offen} />
+
+<style>
+	main {
+		padding: 28px 32px 80px;
+	}
+	header {
+		display: flex;
+		align-items: baseline;
+		gap: 14px;
+		margin-bottom: 20px;
+	}
+	h2 {
+		font-size: var(--pz-text-md);
+		margin: 24px 0 10px;
+	}
+	.leute {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 18px;
+		margin-bottom: 24px;
+	}
+	.leer {
+		padding: 80px 0;
+		text-align: center;
+		display: grid;
+		gap: 8px;
+	}
+	.hinweis {
+		margin-top: 24px;
+		font-size: var(--pz-text-sm);
+	}
+	@media (max-width: 860px) {
+		main {
+			padding: 16px 8px 80px;
+		}
+		header,
+		h2,
+		.leute {
+			padding: 0 8px;
+		}
+	}
+</style>

@@ -22,8 +22,13 @@ export const config = {
   ffprobe: process.env.PZ_FFPROBE ?? 'ffprobe',
   /** an | aus | abfragen (für Netzlaufwerke ohne Dateisystem-Ereignisse) */
   ueberwachung: (process.env.PZ_UEBERWACHUNG ?? 'an') as 'an' | 'aus' | 'abfragen',
-  /** Wie viele Vorschaubilder gleichzeitig erzeugt werden. */
-  vorschauParallel: zahl(process.env.PZ_VORSCHAU_PARALLEL, Math.max(1, Math.floor(os.availableParallelism() / 2))),
+  /**
+   * Wie viele Vorschaubilder gleichzeitig entstehen. Bewusst sparsam (höchstens ein Viertel der Kerne, max. 3):
+   * Das NAS soll beim ersten Einlesen nicht heiss laufen. Jedes Vorschaubild rechnet nur auf einem Kern.
+   */
+  vorschauParallel: zahl(process.env.PZ_VORSCHAU_PARALLEL, Math.max(1, Math.min(3, Math.floor(os.availableParallelism() / 4)))),
+  /** Wie viele Kerne ffmpeg für ein Video nehmen darf. */
+  videoKerne: zahl(process.env.PZ_VIDEO_KERNE, Math.max(1, Math.min(2, Math.floor(os.availableParallelism() / 4)))),
   /** Nur über HTTPS? Dann wird das Sitzungs-Cookie als secure markiert. */
   sicheresCookie: process.env.PZ_SICHERES_COOKIE === '1',
   papierkorbTage: zahl(process.env.PZ_PAPIERKORB_TAGE, 30),
@@ -36,6 +41,15 @@ export const config = {
    * Auf Unraid sind alle Benutzer in der Gruppe "users" (100), Pictscher läuft als 99:100.
    */
   umask: umaskAus(process.env.PZ_UMASK, 0o002),
+  /**
+   * KI-Dienste, durch Komma getrennt, in Vorzugsreihenfolge. Typisch: zuerst der KI-Helfer auf dem
+   * starken PC, dann der KI-Container im NAS. Leer = KI aus.
+   */
+  kiUrls: (process.env.PZ_KI_URL ?? '').split(',').map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean),
+  /** Gemeinsamer Schlüssel mit den KI-Diensten (PZ_KI_SCHLUESSEL dort). */
+  kiSchluessel: process.env.PZ_KI_SCHLUESSEL ?? '',
+  /** Wie viele Fotos gleichzeitig an die KI gehen. */
+  kiParallel: zahl(process.env.PZ_KI_PARALLEL, 2),
 };
 
 function umaskAus(wert: string | undefined, standard: number): number {

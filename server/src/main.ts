@@ -10,6 +10,9 @@ import { bibliothekLogSetzen } from './library/bibliotheken.js';
 import { papierkorbAufraeumen } from './library/dateioperationen.js';
 import { vermissteAufraeumen } from './library/scanner.js';
 import { alleBeenden, alleBeobachten } from './library/waechter.js';
+import { indexLaden, kiSchleife, kiStoppen } from './ki/analyse.js';
+import { orteNachtragen } from './ki/orte.js';
+import { leerePersonenLoeschen, verwaisteGesichterNachholen } from './ki/personen.js';
 import { metadatenBeenden } from './media/metadaten.js';
 
 // Neue Ordner und Dateien so anlegen, dass man sie über die NAS-Freigabe weiter bearbeiten kann
@@ -61,7 +64,21 @@ try {
   // Beim Start einmal alles abgleichen: fängt ab, was sich geändert hat, während Pictscher aus war
   await allesAbgleichen();
 
+  // KI: gespeicherte Vektoren laden, dann im Hintergrund weiterarbeiten
+  void indexLaden()
+    .then(() => {
+      if (config.kiUrls.length) void kiSchleife(log);
+      else log('KI ist aus (PZ_KI_URL nicht gesetzt). Suche in Worten und Gesichter brauchen den KI-Dienst.');
+    })
+    .catch((f) => log('KI-Index konnte nicht geladen werden', f));
+  void orteNachtragen().catch((f) => log('Ortsnamen fehlgeschlagen', f));
+
   regelmaessig('Aufräumen', 5 * 60_000, vermissteAufraeumen);
+  regelmaessig('Ortsnamen', 5 * 60_000, orteNachtragen);
+  regelmaessig('Gesichter nachgruppieren', 30 * 60_000, async () => {
+    await verwaisteGesichterNachholen();
+    await leerePersonenLoeschen();
+  });
   regelmaessig('Papierkorb leeren', 60 * 60_000, papierkorbAufraeumen);
   regelmaessig('Sitzungen aufräumen', 60 * 60_000, abgelaufeneSitzungenLoeschen);
   // Nachts um 3 Uhr eine Vollprüfung (die Dateiüberwachung kann auf Netzlaufwerken Ereignisse verpassen)
@@ -88,6 +105,7 @@ async function beenden(signal: string): Promise<void> {
   beendet = true;
   log(`${signal} erhalten, Pictscher wird beendet …`);
   stoppen();
+  kiStoppen();
   await Promise.allSettled([alleBeenden(), metadatenBeenden(), app.close()]);
   await pool.end().catch(() => {});
   process.exit(0);

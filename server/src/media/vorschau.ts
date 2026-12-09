@@ -10,6 +10,8 @@ import { exiftool } from './metadaten.js';
 
 const ausfuehren = promisify(execFile);
 sharp.cache(false);
+// Mehrere Vorschaubilder laufen parallel; jedes einzelne auf einem Kern, sonst teilen sich Dutzende Threads die CPU
+sharp.concurrency(1);
 
 export type Groesse = 'klein' | 'gross';
 
@@ -48,7 +50,7 @@ async function videoBild(datei: string, dauerMs: number | null): Promise<Sharp> 
   const sekunde = dauerMs && dauerMs > 2000 ? '1' : '0';
   const { stdout } = await ausfuehren(
     config.ffmpeg,
-    ['-v', 'error', '-ss', sekunde, '-i', datei, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'],
+    ['-v', 'error', '-threads', '1', '-ss', sekunde, '-i', datei, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'],
     { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 60_000 },
   );
   if (!stdout.length) throw new Error('ffmpeg lieferte kein Bild');
