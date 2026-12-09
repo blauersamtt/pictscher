@@ -101,6 +101,14 @@ Vorschaubilder und Videoumwandlung für den Browser laufen mit Hardware-Beschleu
   - Standard: Die KI läuft im NAS-Container, auf schwachen Geräten im Sparmodus (kleine Modelle, nachts) oder abschaltbar.
   - Optional: ein **KI-Helfer-Container** auf einem stärkeren PC (z. B. mit Nvidia-GPU). Das NAS gibt ihm Arbeit, wenn er erreichbar ist.
 - Nur Modelle mit freier Lizenz, nichts „nur nicht-kommerziell“. Das wird vor dem Bau jedes Modells geprüft.
+- **Umsetzung (Stufe 3):**
+  - Eigener Container `pictscher-ki` (Python, ONNX Runtime; CPU, Nvidia-GPU oder Intel OpenVINO). Modelle: mehrsprachiges CLIP (MIT), YuNet und SFace (MIT, Apache 2.0), RapidOCR (Apache 2.0). Sie werden beim ersten Start heruntergeladen.
+  - Der Server schickt jedem Foto einmal das grosse Vorschaubild und speichert Bildvektor, Gesichter und Text in der Datenbank. Die Ähnlichkeitssuche läuft im Arbeitsspeicher des Servers (keine Datenbank-Erweiterung nötig, bei 100 000 Fotos rund 100 MB).
+  - Gesichter werden automatisch gruppiert, eine neue Person entsteht ab drei ähnlichen Gesichtern. Was du von Hand zuordnest, ändert die Automatik nie.
+  - `PZ_KI_URL` darf mehrere Adressen haben; die erste erreichbare rechnet. So wird ein PC mit Grafikkarte zum KI-Helfer.
+  - Ortsnamen offline aus GeoNames (Orte ab 1000 Einwohnern), im Image enthalten.
+  - Duplikate: gleiche Datei (Prüfsumme) und fast gleiche Fotos (Bildvektor, innerhalb von 10 Minuten aufgenommen).
+  - Noch offen: Haustiere als eigene Gruppen; bis dahin findet die Suche „Hund“ oder „Katze“.
 
 ## 9. Übernahme aus PhotoPrism
 

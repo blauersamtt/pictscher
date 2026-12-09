@@ -57,3 +57,4 @@ export function vorschauUrl(m: { id: string; aktualisiert_am?: string }, groesse
 
 export const originalUrl = (id: string, herunterladen = false) => `/api/medien/${id}/original${herunterladen ? '?herunterladen=1' : ''}`;
 export const videoUrl = (id: string) => `/api/medien/${id}/video`;
+export const gesichtUrl = (id: number) => `/api/gesichter/${id}/bild`;

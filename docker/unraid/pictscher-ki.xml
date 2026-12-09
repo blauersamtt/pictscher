@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>pictscher-ki</Name>
+  <Repository>ghcr.io/blauersamtt/pictscher-ki:latest</Repository>
+  <Registry>https://github.com/blauersamtt/pictscher/pkgs/container/pictscher-ki</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/blauersamtt/pictscher/issues</Support>
+  <Project>https://github.com/blauersamtt/pictscher</Project>
+  <Overview>Die KI für Pictscher: erkennt Gesichter, findet Fotos über Worte („Hund am Strand“) und liest Text in Bildern. Alles läuft lokal, keine Fotos verlassen dein NAS.[br][br]
+Nach der Installation im Pictscher-Container die Variable [i]KI-Adresse[/i] auf http://[IP]:3003 setzen.[br][br]
+Beim ersten Start lädt der Container die Modelle (rund 1 GB) in den Modell-Ordner. Danach braucht er kein Internet mehr.[br][br]
+[b]Mit Nvidia-Grafikkarte:[/b] Repository auf ghcr.io/blauersamtt/pictscher-ki:latest-gpu ändern und bei Extra Parameters --runtime=nvidia ergänzen (Plugin „Nvidia Driver“ nötig).</Overview>
+  <Category>MediaServer:Photos Tools:</Category>
+  <WebUI/>
+  <TemplateURL>https://raw.githubusercontent.com/blauersamtt/pictscher/main/docker/unraid/pictscher-ki.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/blauersamtt/pictscher/main/brand/assets/app-icon/pictscher-256.png</Icon>
+  <ExtraParams>--user 99:100</ExtraParams>
+  <PostArgs/>
+  <Config Name="Port" Target="3003" Default="3003" Mode="tcp" Description="Hier fragt Pictscher die KI an." Type="Port" Display="always" Required="true" Mask="false">3003</Config>
+  <Config Name="Modelle" Target="/modelle" Default="/mnt/user/appdata/pictscher/ki-modelle" Mode="rw" Description="Hier speichert die KI ihre Modelle (rund 1 GB). Ordner vorher anlegen: chown -R 99:100 &lt;Ordner&gt;." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/pictscher/ki-modelle</Config>
+  <Config Name="Schlüssel" Target="PZ_KI_SCHLUESSEL" Default="" Mode="" Description="Optional: gemeinsames Geheimnis. Dann im Pictscher-Container dasselbe bei PZ_KI_SCHLUESSEL eintragen." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Text in Bildern" Target="PZ_KI_OCR" Default="an|aus" Mode="" Description="aus = keine Texterkennung (spart Rechenzeit auf kleinen NAS)" Type="Variable" Display="advanced" Required="false" Mask="false">an</Config>
+  <Config Name="Zeitzone" Target="TZ" Default="Europe/Zurich" Mode="" Description="Zeitzone" Type="Variable" Display="advanced" Required="false" Mask="false">Europe/Zurich</Config>
+</Container>

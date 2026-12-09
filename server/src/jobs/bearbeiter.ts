@@ -4,6 +4,8 @@ import { bibliothekScannen, verzeichnisAbgleichen } from '../library/scanner.js'
 import { mediumMitDatei } from '../library/medium.js';
 import { videoUmwandeln } from '../media/video.js';
 import { vorschauErzeugen } from '../media/vorschau.js';
+import { kiWecken } from '../ki/analyse.js';
+import { orteWecken } from '../ki/orte.js';
 import { registrieren } from './warteschlange.js';
 
 /**
@@ -23,6 +25,8 @@ export function vorschauMachen(id: string): Promise<boolean> {
     try {
       await vorschauErzeugen(m.datei, m.id, m.art, m.mime, m.dauer_ms);
       await db.updateTable('medium').set({ vorschau_status: 'fertig' }).where('id', '=', id).execute();
+      kiWecken();
+      orteWecken();
       return true;
     } catch (fehler) {
       await db.updateTable('medium').set({ vorschau_status: 'fehler' }).where('id', '=', id).execute();

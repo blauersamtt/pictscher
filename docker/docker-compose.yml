@@ -21,6 +21,9 @@ services:
       - "${PZ_PORT:-3210}:3210"
     environment:
       PZ_DATENBANK_URL: postgres://pictscher:${PZ_DB_PASSWORT:?PZ_DB_PASSWORT fehlt in .env}@datenbank:5432/pictscher
+      # KI (Gesichter, Suche in Worten, Text in Bildern). Leer lassen = ohne KI.
+      # Mehrere Adressen mit Komma: die erste erreichbare rechnet (z. B. ein PC mit Grafikkarte, sonst das NAS).
+      PZ_KI_URL: ${PZ_KI_URL-http://ki:3003}
       TZ: ${TZ:-Europe/Zurich}
     volumes:
       # Deine Fotos: genau diese Ordner siehst und bearbeitest du in Pictscher
@@ -47,3 +50,20 @@ services:
       retries: 20
     # Kleine NAS: Postgres genügsam halten
     shm_size: 128mb
+
+  # Die KI läuft in einem eigenen Container. Wer sie nicht will: diesen Block löschen und PZ_KI_URL= (leer) in .env.
+  # Beim ersten Start lädt sie die Modelle (rund 1 GB) in den Ordner PZ_KI_MODELLE.
+  ki:
+    image: ghcr.io/blauersamtt/pictscher-ki:${PZ_VERSION:-latest}
+    container_name: pictscher-ki
+    restart: unless-stopped
+    user: "${PZ_UID:-1000}:${PZ_GID:-1000}"
+    environment:
+      TZ: ${TZ:-Europe/Zurich}
+    volumes:
+      - ${PZ_KI_MODELLE:-./ki-modelle}:/modelle
+    # Mit NVIDIA-Grafikkarte: Image ...pictscher-ki:latest-gpu und diese Zeilen einschalten
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
