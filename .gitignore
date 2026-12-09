@@ -5,3 +5,6 @@ node_modules/
 dist/
 web/build/
 web/.svelte-kit/
+ki/.venv/
+__pycache__/
+server/orte.tsv

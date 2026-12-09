@@ -18,6 +18,19 @@
 		document.documentElement.dataset.theme = thema;
 	}
 
+	let suchtext = $state('');
+	$effect(() => {
+		// Suchfeld zeigt den aktuellen Begriff, solange man auf der Suchseite ist
+		if (pfad === '/suche') suchtext = page.url.searchParams.get('q') ?? '';
+	});
+	function suchen(e: SubmitEvent) {
+		e.preventDefault();
+		const q = suchtext.trim();
+		if (!q) return;
+		offen = false;
+		void goto(`/suche?q=${encodeURIComponent(q)}`);
+	}
+
 	async function abmelden() {
 		try {
 			await post('/abmelden');
@@ -46,10 +59,18 @@
 		{/each}
 	</div>
 
+	<form class="suche" onsubmit={suchen} role="search">
+		<Symbol name="suchen" groesse={16} />
+		<input type="search" placeholder="Suchen, z. B. Hund am Strand" bind:value={suchtext} aria-label="Fotos durchsuchen" />
+	</form>
+
 	<div class="gruppe">
 		<span class="ueber">Fotos</span>
 		<a href="/zeitleiste" class:aktiv={pfad === '/zeitleiste'} onclick={() => (offen = false)}><Symbol name="zeitleiste" groesse={18} /><span class="name">Zeitleiste</span></a>
 		<a href="/favoriten" class:aktiv={pfad === '/favoriten'} onclick={() => (offen = false)}><Symbol name="stern" groesse={18} /><span class="name">Favoriten</span></a>
+		<a href="/leute" class:aktiv={pfad.startsWith('/leute')} onclick={() => (offen = false)}><Symbol name="person" groesse={18} /><span class="name">Personen</span></a>
+		<a href="/orte" class:aktiv={pfad === '/orte'} onclick={() => (offen = false)}><Symbol name="ort" groesse={18} /><span class="name">Orte</span></a>
+		<a href="/duplikate" class:aktiv={pfad === '/duplikate'} onclick={() => (offen = false)}><Symbol name="duplikat" groesse={18} /><span class="name">Duplikate</span></a>
 		<a href="/papierkorb" class:aktiv={pfad === '/papierkorb'} onclick={() => (offen = false)}><Symbol name="papierkorb" groesse={18} /><span class="name">Papierkorb</span></a>
 	</div>
 
@@ -66,6 +87,30 @@
 {#if offen}<button class="vorhang" aria-label="Menü schliessen" onclick={() => (offen = false)}></button>{/if}
 
 <style>
+	.suche {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 0 10px;
+		height: 36px;
+		border: 1px solid var(--pz-linie);
+		border-radius: 10px;
+		background: var(--pz-flaeche, transparent);
+		color: var(--pz-text-leise);
+	}
+	.suche:focus-within {
+		border-color: var(--pz-akzent);
+	}
+	.suche input {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		outline: 0;
+		background: transparent;
+		color: var(--pz-text);
+		font: inherit;
+		font-size: var(--pz-text-sm, 14px);
+	}
 	.leiste {
 		position: sticky;
 		top: 0;

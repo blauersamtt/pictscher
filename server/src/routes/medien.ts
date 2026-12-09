@@ -23,7 +23,7 @@ export async function medienRouten(app: FastifyInstance): Promise<void> {
     const b = angemeldet(req);
     const m = await mediumMitRecht(b, pruefen(id, req.params).id);
     const ordner = await ordnerLaden(m.ordner_id);
-    const { fingerabdruck: _f, bib, datei: _d, ...rest } = m;
+    const { fingerabdruck: _f, bib, datei: _d, clip: _c, ...rest } = m;
     return { medium: { ...rest, bereich: bib.name }, ordner: { id: ordner.id, brotkrumen: await brotkrumen(b, ordner) } };
   });
 

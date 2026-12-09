@@ -96,6 +96,11 @@ export async function dateiAbgleichen(bib: Bibliothek, ordnerId: string, rel: st
     ...meta,
     vorschau_status: 'offen' as const,
     video_status: videoNoetig ? ('offen' as const) : ('unnoetig' as const),
+    // Neuer oder geänderter Inhalt: KI und Ortsname neu bestimmen
+    ki_status: 'offen' as const,
+    ort: null,
+    land: null,
+    ort_geprueft: false,
     vermisst_seit: null,
     aktualisiert_am: new Date(),
   };

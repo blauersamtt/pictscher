@@ -29,8 +29,8 @@ PORT=$(frage "Port im Heimnetz" "3210")
 UID_=$(frage "Wem gehören die Dateien (Benutzer-ID)?" "$(id -u)")
 GID_=$(frage "Gruppen-ID" "$(id -g)")
 
-mkdir -p "$ZIEL/daten" "$ZIEL/datenbank" "$ZIEL/extern" "$FOTOS"
-chown "$UID_:$GID_" "$ZIEL/daten" "$ZIEL/extern" "$FOTOS" 2>/dev/null \
+mkdir -p "$ZIEL/daten" "$ZIEL/datenbank" "$ZIEL/extern" "$ZIEL/ki-modelle" "$FOTOS"
+chown "$UID_:$GID_" "$ZIEL/daten" "$ZIEL/extern" "$ZIEL/ki-modelle" "$FOTOS" 2>/dev/null \
   || sag "Hinweis: Besitzer der Ordner konnte nicht gesetzt werden (evtl. mit sudo ausführen)."
 
 sag "Lade docker-compose.yml …"
@@ -45,6 +45,7 @@ PZ_FOTOS=$FOTOS
 PZ_DATEN=./daten
 PZ_DATENBANK=./datenbank
 PZ_EXTERN=./extern
+PZ_KI_MODELLE=./ki-modelle
 PZ_DB_PASSWORT=$PASSWORT
 PZ_UID=$UID_
 PZ_GID=$GID_
