@@ -50,7 +50,10 @@ jobs:
         env:
           PZ_SIGNATUR_PASSWORT: ${{ secrets.PZ_SIGNATUR_PASSWORT }}
           PZ_SIGNATUR_ALIAS: pictscher
-      - run: cp build/app/outputs/flutter-apk/app-release.apk "build/pictscher-$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//').apk"
+      - name: APK nach der Version benennen
+        run: |
+          version=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          cp build/app/outputs/flutter-apk/app-release.apk "build/pictscher-$version.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: pictscher-apk
