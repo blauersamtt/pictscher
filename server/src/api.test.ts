@@ -341,6 +341,23 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     expect((await holen(`/ordner/${adminZiel}`, mia)).status).toBe(404);
   });
 
+  it('legt ins Backup auch Fotos, die schon in einem anderen Bereich liegen', async () => {
+    const anderswo = (await hochladen(meine, [{ name: 'x.jpg', inhalt: bild(77) }])).daten.ergebnisse[0];
+    expect(anderswo.status).toBe('neu');
+    const ziel = (await senden('/backup/ziel', {})).daten.ordnerId;
+    const r = (await hochladen(ziel, [{ name: 'handy.jpg', relpfad: '2026/12', inhalt: bild(77) }])).daten.ergebnisse[0];
+    expect(r.status).toBe('neu');
+    const nochmal = (await hochladen(ziel, [{ name: 'handy2.jpg', inhalt: bild(77) }])).daten.ergebnisse[0];
+    expect(nochmal).toMatchObject({ status: 'duplikat', id: r.id });
+    // Eine andere Person sichert dasselbe Foto: landet trotzdem in ihrem eigenen Backup
+    const miaZiel = (await senden('/backup/ziel', {}, mia)).daten.ordnerId;
+    expect((await hochladen(miaZiel, [{ name: 'auch.jpg', inhalt: bild(77) }], mia)).daten.ergebnisse[0].status).toBe('neu');
+
+    const p = (await senden('/backup/pruefen', { ids: [r.id, anderswo.id] })).daten;
+    expect(p.fehlen).toEqual([anderswo.id]);
+    expect((await senden('/backup/pruefen', { ids: [] })).daten.fehlen).toEqual([]);
+  });
+
   it('meldet den KI-Stand und lässt nur Admins die KI umstellen', async () => {
     const stand = (await holen('/ki/stand')).daten;
     expect(stand.eingerichtet).toBe(false); // im Test gibt es keinen KI-Dienst

@@ -21,7 +21,21 @@ const id = z.object({ id: z.string() });
 export async function ordnerRouten(app: FastifyInstance): Promise<void> {
   app.get('/bereiche', async (req) => {
     const b = angemeldet(req);
-    return { bereiche: await bereicheFuer(b) };
+    const bereiche = await bereicheFuer(b);
+    // Titelbild und Anzahl für die Kacheln in der App (wie bei den Unterordnern)
+    const ids = bereiche.map((x) => x.ordnerId);
+    const extra = ids.length ? (await sql<{ id: string; anzahl: number; titel: string | null }>`
+      select o.id,
+        (select count(*)::int from medium m join ordner x on x.id = m.ordner_id
+          where x.bibliothek_id = o.bibliothek_id and m.vermisst_seit is null
+            and (o.rel_pfad = '' or x.rel_pfad = o.rel_pfad or starts_with(x.rel_pfad, o.rel_pfad || '/'))) as anzahl,
+        (select m.id from medium m join ordner x on x.id = m.ordner_id
+          where x.bibliothek_id = o.bibliothek_id and m.vermisst_seit is null and m.vorschau_status = 'fertig'
+            and (o.rel_pfad = '' or x.rel_pfad = o.rel_pfad or starts_with(x.rel_pfad, o.rel_pfad || '/'))
+          order by m.aufgenommen_am desc nulls last limit 1) as titel
+      from ordner o where o.id in (${sql.join(ids)})`.execute(db)).rows : [];
+    const nachId = new Map(extra.map((e) => [e.id, e]));
+    return { bereiche: bereiche.map((x) => ({ ...x, anzahl: nachId.get(x.ordnerId)?.anzahl ?? 0, titel: nachId.get(x.ordnerId)?.titel ?? null })) };
   });
 
   /** Neuer Hauptordner in der Seitenleiste (neben «Familie»). */
@@ -49,6 +63,24 @@ export async function ordnerRouten(app: FastifyInstance): Promise<void> {
   app.post('/backup/ziel', async (req) => {
     const b = angemeldet(req);
     return { ordnerId: await backupZielFuer(b) };
+  });
+
+  /**
+   * Welche dieser NAS-IDs (aus der Merkliste der App) liegen NICHT im eigenen Backup-Ordner?
+   * Frühere Versionen haben Fotos, die schon in einem anderen Bereich lagen, nicht ins Backup gelegt.
+   * Die App lädt diese einmal nach.
+   */
+  app.post('/backup/pruefen', async (req) => {
+    const b = angemeldet(req);
+    const { ids } = pruefen(z.object({ ids: z.array(z.string().uuid()).max(5000) }), req.body);
+    if (!ids.length) return { fehlen: [] };
+    const ziel = await db.selectFrom('ordner').select(['bibliothek_id', 'rel_pfad']).where('id', '=', await backupZielFuer(b)).executeTakeFirstOrThrow();
+    const drin = await db.selectFrom('medium as m').innerJoin('ordner as o', 'o.id', 'm.ordner_id').select('m.id')
+      .where('m.id', 'in', ids).where('m.vermisst_seit', 'is', null).where('m.bibliothek_id', '=', ziel.bibliothek_id)
+      .where((w) => w.or([w('o.rel_pfad', '=', ziel.rel_pfad), w(sql<boolean>`starts_with(o.rel_pfad, ${ziel.rel_pfad + '/'})`, '=', true)]))
+      .execute();
+    const da = new Set(drin.map((m) => m.id));
+    return { fehlen: ids.filter((i) => !da.has(i)) };
   });
 
   /** Ein Ordner mit Unterordnern (inkl. Anzahl und 3 Vorschaubildern) und den Fotos direkt darin. */
