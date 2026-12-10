@@ -21,10 +21,14 @@ class Benutzer {
 }
 
 class Bereich {
-  Bereich({required this.ordnerId, required this.name, required this.art, this.von, required this.stufe, this.ausgeblendet = false});
+  Bereich({required this.ordnerId, required this.name, required this.art, this.von, required this.stufe, this.ausgeblendet = false,
+      this.anzahl = 0, this.titel});
   final String ordnerId, name, art;
   final String? von;
   final int stufe;
+  /// Fotos und Videos im ganzen Bereich; [titel]: neuestes Foto als Titelbild (ältere Server: keins).
+  final int anzahl;
+  final String? titel;
   /// In der Web-Seitenleiste ausgeblendet: dann auch in der App nicht in der Liste.
   final bool ausgeblendet;
 
@@ -38,6 +42,8 @@ class Bereich {
         von: j['von'] as String?,
         stufe: (j['stufe'] as num).toInt(),
         ausgeblendet: j['ausgeblendet'] == true,
+        anzahl: (j['anzahl'] as num?)?.toInt() ?? 0,
+        titel: j['titel'] as String?,
       );
 }
 

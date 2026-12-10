@@ -273,8 +273,24 @@ export async function papierkorbAufraeumen(): Promise<number> {
 export type HochladeErgebnis = { status: 'neu'; id: string; name: string } | { status: 'duplikat'; id: string } | { status: 'uebersprungen'; grund: string };
 
 /**
+ * Liegt derselbe Inhalt schon im selben Bereich? Bewusst nicht in der ganzen Bibliothek:
+ * Sonst fehlten im Handy-Backup alle Fotos, die zufällig auch in einem anderen Bereich liegen
+ * (z. B. einem alten Fotoarchiv oder dem privaten Bereich einer anderen Person).
+ * Im Backup zählt nur der eigene Unterordner `Backup/<Name>`.
+ */
+async function duplikatSuchen(bib: Bibliothek, zielRel: string, abdruck: Buffer) {
+  let q = db.selectFrom('medium as m').innerJoin('ordner as o', 'o.id', 'm.ordner_id').select('m.id')
+    .where('m.fingerabdruck', '=', abdruck).where('m.vermisst_seit', 'is', null).where('m.bibliothek_id', '=', bib.id);
+  const oben = zielRel.split('/')[0];
+  if (bib.art === 'backup' && oben) {
+    q = q.where((w) => w.or([w('o.rel_pfad', '=', oben), w(sql<boolean>`starts_with(o.rel_pfad, ${oben + '/'})`, '=', true)]));
+  }
+  return q.executeTakeFirst();
+}
+
+/**
  * Nimmt eine hochgeladene Datei an. relUnterpfad erlaubt ganze Ordner-Strukturen ("Ferien/Tag 1").
- * Gleicher Inhalt schon irgendwo in der Bibliothek? Dann wird nichts gespeichert (Duplikat).
+ * Gleicher Inhalt schon im selben Bereich? Dann wird nichts gespeichert (Duplikat).
  */
 export async function dateiAufnehmen(b: Benutzer, zielId: string, relUnterpfad: string, rohName: string, daten: Readable): Promise<HochladeErgebnis> {
   const ziel = await ordnerMitRecht(b, zielId, HOCHLADEN);
@@ -293,7 +309,7 @@ export async function dateiAufnehmen(b: Benutzer, zielId: string, relUnterpfad: 
   try {
     await pipeline(daten, new Transform({ transform(teil, _enc, weiter) { hash.update(teil); weiter(null, teil); } }), createWriteStream(temp));
     const abdruck = hash.digest();
-    const doppelt = await db.selectFrom('medium').select('id').where('fingerabdruck', '=', abdruck).where('vermisst_seit', 'is', null).executeTakeFirst();
+    const doppelt = await duplikatSuchen(ziel.bib, zielRel, abdruck);
     if (doppelt) {
       await fs.rm(temp, { force: true });
       return { status: 'duplikat', id: doppelt.id };
