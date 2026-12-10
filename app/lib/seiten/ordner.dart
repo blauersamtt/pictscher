@@ -4,9 +4,9 @@ import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
+import '../darstellung.dart';
 import '../galerie/eintrag.dart';
 import '../galerie/handy_alben.dart';
 import '../modelle.dart';
@@ -40,17 +40,13 @@ class _BereicheSeiteState extends State<BereicheSeite> {
     _laden ??= _holen();
   }
 
-  static const _symbole = {
-    'eigen': Icons.person_outline,
-    'familie': Icons.family_restroom_outlined,
-    'gemeinsam': Icons.folder_outlined,
-    'backup': Icons.cloud_upload_outlined,
-    'extern': Icons.inventory_2_outlined,
-    'geteilt': Icons.folder_shared_outlined,
-  };
-
   @override
   Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    Widget ueberschrift(String text) => Padding(
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+          child: Text(text, style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3)),
+        );
     return Scaffold(
       appBar: AppBar(title: Text(tr('Ordner'))),
       body: FutureBuilder<List<Bereich>>(
@@ -64,13 +60,9 @@ class _BereicheSeiteState extends State<BereicheSeite> {
               await neu.catchError((_) => <Bereich>[]);
             },
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                  child: Text(tr('Auf dem NAS'),
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                ),
+                ueberschrift(tr('Auf dem NAS')),
                 if (s.hasError)
                   Card(
                     child: ListTile(
@@ -83,31 +75,112 @@ class _BereicheSeiteState extends State<BereicheSeite> {
                 else if (!s.hasData)
                   const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
                 else
-                  for (final b in bereiche)
-                    Card(
-                      clipBehavior: Clip.antiAlias,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: Icon(_symbole[b.art] ?? Icons.folder_outlined),
-                        title: Text(b.anzeigename, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: Text(switch (b.art) {
-                          'eigen' => tr('Nur für dich'),
-                          'familie' => tr('Für alle im Haushalt'),
-                          'gemeinsam' => tr('Gemeinsamer Ordner'),
-                          'backup' => tr('Handy-Backups'),
-                          'extern' => b.stufe >= bearbeiten ? tr('Eingebundener Ordner') : tr('Eingebundener Ordner, nur ansehen'),
-                          _ => b.von == null ? tr('Mit dir geteilt') : tr('Von {name} geteilt', {'name': b.von}),
-                        }),
-                        trailing: const Icon(Icons.chevron_right),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 240,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 1,
+                    ),
+                    itemCount: bereiche.length,
+                    itemBuilder: (context, k) {
+                      final b = bereiche[k];
+                      return BereichKachel(
+                        bereich: b,
                         onTap: () => Navigator.push(
                             context, MaterialPageRoute(builder: (_) => OrdnerSeite(id: b.ordnerId, name: b.anzeigename))),
-                      ),
-                    ),
+                      );
+                    },
+                  ),
                 const HandyAlbenAbschnitt(),
               ],
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Grosse Kachel mit Titelbild für einen Bereich auf dem NAS (wie die Alben in Apple Fotos).
+class BereichKachel extends StatelessWidget {
+  const BereichKachel({super.key, required this.bereich, required this.onTap});
+  final Bereich bereich;
+  final VoidCallback onTap;
+
+  static const _art = {
+    'eigen': (Icons.person_rounded, Color(0xFF3D7BFF)),
+    'familie': (Icons.family_restroom_rounded, Color(0xFFFF8A3D)),
+    'gemeinsam': (Icons.folder_rounded, Color(0xFF8B5CF6)),
+    'backup': (Icons.cloud_upload_rounded, Color(0xFF2FB36B)),
+    'extern': (Icons.inventory_2_rounded, Color(0xFF14B8A6)),
+    'geteilt': (Icons.folder_shared_rounded, Color(0xFFEC4899)),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final b = bereich;
+    final (symbol, farbe) = _art[b.art] ?? (Icons.folder_rounded, const Color(0xFF7A828C));
+    final untertitel = switch (b.art) {
+      'eigen' => tr('Nur für dich'),
+      'familie' => tr('Für alle im Haushalt'),
+      'gemeinsam' => tr('Gemeinsamer Ordner'),
+      'backup' => tr('Handy-Backups'),
+      'extern' => b.stufe >= bearbeiten ? tr('Eingebundener Ordner') : tr('Eingebundener Ordner, nur ansehen'),
+      _ => b.von == null ? tr('Mit dir geteilt') : tr('Von {name} geteilt', {'name': b.von}),
+    };
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: Material(
+        color: farbe.withValues(alpha: 0.18),
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(fit: StackFit.expand, children: [
+            if (b.titel != null)
+              ServerBild(id: b.titel!)
+            else
+              Center(child: Icon(symbol, size: 56, color: farbe.withValues(alpha: 0.7))),
+            // Verlauf unten, damit die Schrift auf jedem Foto lesbar bleibt
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.45, 1],
+                  colors: [Colors.transparent, Color(0xCC000000)],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 10,
+              top: 10,
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(color: farbe, borderRadius: BorderRadius.circular(10)),
+                child: Icon(symbol, size: 16, color: Colors.white),
+              ),
+            ),
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 10,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(b.anzeigename,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                Text(
+                  b.anzahl > 0 ? '${b.anzahl == 1 ? tr('1 Datei') : tr('{n} Dateien', {'n': b.anzahl})} · $untertitel' : untertitel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xDDFFFFFF), fontSize: 12),
+                ),
+              ]),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -134,9 +207,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((p) {
-      if (mounted) setState(() => _spalten = p.getInt('spalten') ?? 4);
-    });
+    _spalten = rasterSpalten.value;
     WidgetsBinding.instance.addPostFrameCallback((_) => _laden());
   }
 
@@ -166,7 +237,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
   Future<void> _spaltenAendern(int delta) async {
     final neu = (_spalten + delta).clamp(2, 7);
     setState(() => _spalten = neu);
-    (await SharedPreferences.getInstance()).setInt('spalten', neu);
+    await spaltenSetzen(neu);
   }
 
   Future<void> _neuerOrdner() async {
@@ -345,7 +416,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
                               maxCrossAxisExtent: 220,
                               mainAxisSpacing: 12,
                               crossAxisSpacing: 12,
-                              childAspectRatio: 0.92,
+                              childAspectRatio: 0.82,
                             ),
                             itemCount: i.unterordner.length,
                             itemBuilder: (context, k) => _OrdnerKarte(
@@ -413,16 +484,17 @@ class _OrdnerKarte extends StatelessWidget {
     final t = Theme.of(context);
     final v = ordner.vorschau;
     Widget bild(int n) => n < v.length ? ServerBild(id: v[n]) : ColoredBox(color: t.colorScheme.surfaceContainerHigh);
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
             child: v.isEmpty
                 ? ColoredBox(
-                    color: t.colorScheme.surfaceContainerHigh,
-                    child: Icon(Icons.folder_outlined, size: 40, color: t.colorScheme.onSurfaceVariant),
+                    color: t.colorScheme.primary.withValues(alpha: 0.12),
+                    child: Icon(Icons.folder_rounded, size: 48, color: t.colorScheme.primary.withValues(alpha: 0.7)),
                   )
                 : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     Expanded(flex: 2, child: bild(0)),
@@ -436,16 +508,16 @@ class _OrdnerKarte extends StatelessWidget {
                     ),
                   ]),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(ordner.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text(ordner.anzahl == 1 ? tr('1 Datei') : tr('{n} Dateien', {'n': ordner.anzahl}),
-                  style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-            ]),
-          ),
-        ]),
-      ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(ordner.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(ordner.anzahl == 1 ? tr('1 Datei') : tr('{n} Dateien', {'n': ordner.anzahl}),
+                style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+          ]),
+        ),
+      ]),
     );
   }
 }
