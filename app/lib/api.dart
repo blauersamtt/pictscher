@@ -165,6 +165,23 @@ class Api {
 
   /// Wohin das Handy-Backup geht: `Backup/<Name>`, ein Ordner pro Person.
   /// Ältere Server kennen das noch nicht, dann wie früher `Meine Fotos/Handy`.
+  /// Version und Grösse des Servers; für Admins auch, ob es ein Update gibt.
+  Future<({String version, int medien, int bytes, String? update})> status() async {
+    final j = await get('/status') as Map<String, dynamic>;
+    return (
+      version: j['version'] as String? ?? '?',
+      medien: (j['medien'] as num?)?.toInt() ?? 0,
+      bytes: (j['bytes'] as num?)?.toInt() ?? 0,
+      update: (j['update'] as Map?)?['version'] as String?,
+    );
+  }
+
+  /// Welche dieser NAS-IDs liegen nicht im eigenen Backup-Ordner? (Ältere Server: Fehler 404.)
+  Future<List<String>> backupPruefen(List<String> ids) async {
+    final j = await post('/backup/pruefen', {'ids': ids});
+    return ((j['fehlen'] as List?) ?? []).cast<String>();
+  }
+
   Future<({String ordnerId, String relpfad})> backupZiel() async {
     try {
       final j = await post('/backup/ziel', {});

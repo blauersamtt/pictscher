@@ -157,6 +157,7 @@ class BackupDienst {
     try {
       if (await api.verbindungFinden() == null) return await _ende(tr('Server nicht erreichbar.'));
       final standard = await api.backupZiel();
+      await _lueckenFinden();
 
       final liste = await offene(e, fotos: darf.fotos, videos: darf.videos);
       var neu = 0, doppelt = 0, fehler = 0;
@@ -225,6 +226,30 @@ class BackupDienst {
       return meldung;
     } finally {
       await _entsperren();
+    }
+  }
+
+  /// Einmalig nach dem Update auf 0.3.3: Frühere Versionen haben Fotos, die schon in einem anderen
+  /// Bereich des NAS lagen, nicht ins Backup gelegt, aber als gesichert gemerkt. Diese neu sichern.
+  Future<void> _lueckenFinden() async {
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool('backupLueckenGeprueft') ?? false) return;
+    try {
+      final zuordnung = await Speicher.zuordnungLesen();
+      final nachNas = <String, List<String>>{};
+      zuordnung.forEach((asset, nas) => nachNas.putIfAbsent(nas, () => []).add(asset));
+      final nas = nachNas.keys.toList();
+      final vergessen = <String>[];
+      for (var i = 0; i < nas.length; i += 2000) {
+        final fehlen = await api.backupPruefen(nas.sublist(i, (i + 2000).clamp(0, nas.length)));
+        for (final f in fehlen) {
+          vergessen.addAll(nachNas[f] ?? const []);
+        }
+      }
+      if (vergessen.isNotEmpty) await Speicher.gesichertVergessen(vergessen);
+      await p.setBool('backupLueckenGeprueft', true);
+    } catch (_) {
+      // Älterer Server ohne diese Prüfung oder Netzfehler: beim nächsten Lauf nochmals versuchen
     }
   }
 

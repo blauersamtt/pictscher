@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../seiten/betrachter.dart';
+import '../darstellung.dart';
 import '../speicher.dart';
 import '../sprache.dart';
 import '../ui.dart';
@@ -48,8 +49,9 @@ class _HandyAlbenAbschnittState extends State<HandyAlbenAbschnitt> {
     final alben = _alben;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(4, 24, 4, 8),
-        child: Text(tr('Auf diesem Handy'), style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+        padding: const EdgeInsets.fromLTRB(4, 28, 4, 12),
+        child: Text(tr('Auf diesem Handy'),
+            style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3)),
       ),
       if (!_recht)
         Card(
@@ -68,18 +70,36 @@ class _HandyAlbenAbschnittState extends State<HandyAlbenAbschnitt> {
           child: Text(tr('Keine Fotos auf diesem Gerät.'), style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
         )
       else
-        for (final a in alben)
-          Card(
-            clipBehavior: Clip.antiAlias,
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              leading: SizedBox(width: 48, height: 48, child: _AlbumBild(album: a.album)),
-              title: Text(albumName(a.album), style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(a.anzahl == 1 ? tr('1 Foto') : tr('{n} Fotos und Videos', {'n': a.anzahl})),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HandyAlbumSeite(album: a.album))),
-            ),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 150,
+            mainAxisSpacing: 14,
+            crossAxisSpacing: 12,
+            childAspectRatio: 0.74,
           ),
+          itemCount: alben.length,
+          itemBuilder: (context, k) {
+            final a = alben[k];
+            return InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HandyAlbumSeite(album: a.album))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                AspectRatio(aspectRatio: 1, child: _AlbumBild(album: a.album)),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
+                  child: Text(albumName(a.album),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Text('${a.anzahl}', style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                ),
+              ]),
+            );
+          },
+        ),
     ]);
   }
 }
@@ -107,7 +127,7 @@ class _AlbumBildState extends State<_AlbumBild> {
   Widget build(BuildContext context) {
     final e = _erstes;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(16),
       child: e == null
           ? ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh)
           : EintragBild(eintrag: Eintrag(lokal: e)),
@@ -185,7 +205,7 @@ class _HandyAlbumSeiteState extends State<HandyAlbumSeite> {
           padding: const EdgeInsets.symmetric(horizontal: 4),
           sliver: SliverGrid.builder(
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: math.max(4, MediaQuery.sizeOf(context).width ~/ 200),
+                crossAxisCount: math.max(rasterSpalten.value, MediaQuery.sizeOf(context).width ~/ 200),
                 mainAxisSpacing: 3,
                 crossAxisSpacing: 3),
             itemCount: _eintraege.length,

@@ -7,6 +7,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 import 'api.dart';
 import 'backup/dienst.dart';
+import 'darstellung.dart';
 import 'galerie/eintrag.dart';
 import 'galerie/handy.dart';
 import 'seiten/betrachter.dart';
@@ -19,6 +20,7 @@ import 'thema.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await spracheLaden();
+  await darstellungLaden();
   final speicher = await Speicher.laden();
   final api = Api(speicher);
   // Hintergrund-Backup nach jedem Start neu anmelden (überlebt so auch App-Updates)
@@ -103,8 +105,11 @@ class _PictscherAppState extends State<PictscherApp> with WidgetsBindingObserver
     return ApiBereich(
       api: widget.api,
       anmeldungGeaendert: _anmeldungGeaendert,
-      child: MaterialApp(
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: themaModus,
+        builder: (context, modus, _) => MaterialApp(
         title: 'Pictscher',
+        themeMode: modus,
         navigatorKey: _navigator,
         debugShowCheckedModeBanner: false,
         theme: thema(Brightness.light),
@@ -114,6 +119,7 @@ class _PictscherAppState extends State<PictscherApp> with WidgetsBindingObserver
         supportedLocales: [for (final s in Sprache.values) Locale(s.name)],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: _angemeldet ? const StartSeite() : AnmeldeSeite(angemeldet: _anmeldungGeaendert),
+        ),
       ),
     );
   }

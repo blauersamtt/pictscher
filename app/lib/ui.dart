@@ -277,3 +277,119 @@ Future<bool> versuchen(BuildContext context, Future<void> Function() aktion) asy
     return false;
   }
 }
+
+// ───────────── Bausteine für Einstellungen (gruppierte Karten wie in Apple Fotos) ─────────────
+
+/// Überschrift und eine Karte mit mehreren Zeilen; zwischen den Zeilen dünne Linien.
+class EinstellGruppe extends StatelessWidget {
+  const EinstellGruppe({super.key, this.titel, required this.kinder, this.fuss});
+  final String? titel;
+  final List<Widget> kinder;
+  final String? fuss;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (titel != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+            child: Text(titel!.toUpperCase(),
+                style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.onSurfaceVariant, letterSpacing: 0.8)),
+          ),
+        DecoratedBox(
+          decoration: BoxDecoration(color: t.colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(16)),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(children: [
+                for (var i = 0; i < kinder.length; i++) ...[
+                  if (i > 0) const Divider(indent: 60, height: 1),
+                  kinder[i],
+                ],
+              ]),
+            ),
+          ),
+        ),
+        if (fuss != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
+            child: Text(fuss!, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+          ),
+      ]),
+    );
+  }
+}
+
+/// Eine Zeile mit farbigem Symbol-Plättchen, Titel, optionalem Text und Wert rechts.
+class EinstellZeile extends StatelessWidget {
+  const EinstellZeile({
+    super.key,
+    required this.symbol,
+    required this.farbe,
+    required this.titel,
+    this.text,
+    this.wert,
+    this.rechts,
+    this.onTap,
+    this.pfeil = true,
+    this.gefahr = false,
+  });
+  final IconData symbol;
+  final Color farbe;
+  final String titel;
+  final String? text, wert;
+  final Widget? rechts;
+  final VoidCallback? onTap;
+  final bool pfeil, gefahr;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final leise = t.colorScheme.onSurfaceVariant;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Row(children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(color: farbe, borderRadius: BorderRadius.circular(9)),
+            child: Icon(symbol, size: 19, color: Colors.white),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(titel,
+                  style: t.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w500, color: gefahr ? t.colorScheme.error : null)),
+              if (text != null) Text(text!, style: t.textTheme.bodySmall?.copyWith(color: leise)),
+            ]),
+          ),
+          if (wert != null) ...[
+            const SizedBox(width: 8),
+            Text(wert!, style: t.textTheme.bodyMedium?.copyWith(color: leise)),
+          ],
+          if (rechts != null) ...[const SizedBox(width: 8), rechts!],
+          if (onTap != null && pfeil && rechts == null) Icon(Icons.chevron_right, color: leise),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Farben der Symbol-Plättchen: freundlich, aber nicht grell.
+class Plaettchen {
+  static const blau = Color(0xFF3D7BFF);
+  static const gruen = Color(0xFF2FB36B);
+  static const orange = Color(0xFFFF8A3D);
+  static const violett = Color(0xFF8B5CF6);
+  static const rosa = Color(0xFFEC4899);
+  static const grau = Color(0xFF7A828C);
+  static const rot = Color(0xFFE5484D);
+  static const tuerkis = Color(0xFF14B8A6);
+}
