@@ -229,17 +229,21 @@ class BackupDienst {
     }
   }
 
-  /// Einmalig nach dem Update auf 0.3.3: Frühere Versionen haben Fotos, die schon in einem anderen
+  /// Einmalig nach dem Update: Frühere Versionen haben Fotos, die schon in einem anderen
   /// Bereich des NAS lagen, nicht ins Backup gelegt, aber als gesichert gemerkt. Diese neu sichern.
+  /// Die Versionen 0.2.x haben sich zudem nur das Handy-Foto gemerkt, ohne das Foto auf dem NAS.
+  /// Solche Einträge lassen sich nicht prüfen: Sie werden vergessen und nochmals hochgeladen.
+  /// Was schon im Backup liegt, erkennt der Server als Duplikat und speichert es nicht doppelt.
   Future<void> _lueckenFinden() async {
     final p = await SharedPreferences.getInstance();
-    if (p.getBool('backupLueckenGeprueft') ?? false) return;
+    if (p.getBool('backupLueckenGeprueft2') ?? false) return;
     try {
       final zuordnung = await Speicher.zuordnungLesen();
+      final ohneNas = (await Speicher.gesichertLesen()).difference(zuordnung.keys.toSet());
       final nachNas = <String, List<String>>{};
       zuordnung.forEach((asset, nas) => nachNas.putIfAbsent(nas, () => []).add(asset));
       final nas = nachNas.keys.toList();
-      final vergessen = <String>[];
+      final vergessen = <String>[...ohneNas];
       for (var i = 0; i < nas.length; i += 2000) {
         final fehlen = await api.backupPruefen(nas.sublist(i, (i + 2000).clamp(0, nas.length)));
         for (final f in fehlen) {
@@ -247,7 +251,7 @@ class BackupDienst {
         }
       }
       if (vergessen.isNotEmpty) await Speicher.gesichertVergessen(vergessen);
-      await p.setBool('backupLueckenGeprueft', true);
+      await p.setBool('backupLueckenGeprueft2', true);
     } catch (_) {
       // Älterer Server ohne diese Prüfung oder Netzfehler: beim nächsten Lauf nochmals versuchen
     }
