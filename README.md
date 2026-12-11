@@ -1,110 +1,112 @@
 <p align="center"><img src="brand/assets/logo.svg" alt="pictscher" width="320"></p>
 
-<p align="center"><b>Deine Fotos. Deine Ordner. Dein Server.</b></p>
+<p align="center"><b>Your photos. Your folders. Your server.</b></p>
 
-Pictscher ist ein selbst gehostetes Fotosystem für NAS und Heimserver: Weboberfläche, Android-App mit Backup, **echte Ordner und Unterordner direkt im System**, Gesichtserkennung und KI-Suche, alles lokal.
+<p align="center"><b>English</b> · <a href="README.de.md">Deutsch</a></p>
+
+Pictscher is a self-hosted photo system for NAS and home servers: web interface, Android app with backup, **real folders and subfolders right on disk**, face recognition and AI search, all running locally.
 
 <p align="center">
   <a href="https://github.com/blauersamtt/pictscher/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/blauersamtt/pictscher?label=release&color=FF8A3D"></a>
-  <a href="LICENSE"><img alt="Lizenz: AGPL-3.0" src="https://img.shields.io/badge/lizenz-AGPL--3.0-blue"></a>
-  <img alt="Plattformen" src="https://img.shields.io/badge/plattformen-NAS%20%C2%B7%20Web%20%C2%B7%20Android-555">
-  <a href="https://zerokool.ch/projekte/pictscher/"><img alt="Projektseite" src="https://img.shields.io/badge/zerokool.ch-projektseite-36D6FF"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platforms-NAS%20%C2%B7%20Web%20%C2%B7%20Android-555">
+  <a href="https://zerokool.ch/en/projekte/pictscher/"><img alt="Project page" src="https://img.shields.io/badge/zerokool.ch-project%20page-36D6FF"></a>
 </p>
 
-> **Status:** live und im Alltag in Gebrauch · Stufe 3 (KI). Aktuelle Version unter [Releases](https://github.com/blauersamtt/pictscher/releases/latest).
-
-*English:* Pictscher is a self-hosted photo system for your NAS: web interface, Android app with backup, **real folders and subfolders on disk**, face recognition and AI search, all running locally. No cloud. Setup guide and downloads on the [project page](https://zerokool.ch/en/projekte/pictscher/).
+> **Status:** live and in daily use · stage 3 (AI). Latest version under [Releases](https://github.com/blauersamtt/pictscher/releases/latest).
 
 <p align="center">
-  <img src="docs/bilder/pictscher-ordner.webp" width="62%" alt="Ordner links wie im Explorer, oben der Pfad">
-  <img src="docs/bilder/pictscher-anmelden.webp" width="34%" alt="Anmeldung in der Weboberfläche">
+  <img src="docs/bilder/pictscher-ordner.webp" width="62%" alt="Folders on the left like in Explorer, the path at the top">
+  <img src="docs/bilder/pictscher-anmelden.webp" width="34%" alt="Sign-in on the web interface">
 </p>
 
-## Was Pictscher anders macht
+## What makes Pictscher different
 
-- **Ordner zuerst.** Ordner und Unterordner legst du direkt in Pictscher an, verschiebst und benennst sie um. Jeder ist ein echter Ordner auf deinem NAS.
-- **Originale bleiben unangetastet.** Änderungen landen in `.xmp`-Begleitdateien, lesbar auch für Lightroom und digiKam.
-- **Alles lokal.** Gesichter, Haustiere, Suche in Worten, Text in Bildern, Karte. Nichts geht in die Cloud.
-- **Läuft auch auf schwachen NAS.** Mindestens 2 Kerne und 4 GB RAM. Im Hintergrund rechnet Pictscher sanft mit Pausen, Videos wandelt die Grafikeinheit um (Intel QuickSync, AMD). Die KI kann auf einen stärkeren PC ausgelagert werden.
-- **Fernseher und Beamer.** Diashow mit Überblendung in 4K, Bedienung mit der Fernbedienung, Android-App auch auf Android TV.
+- **Folders first.** Create, move and rename folders and subfolders right in Pictscher. Each one is a real folder on your NAS.
+- **Originals stay untouched.** Edits go into `.xmp` sidecar files that Lightroom and digiKam can read too.
+- **Everything local.** Faces, pets, search in plain words, text in images, map. Nothing goes to the cloud.
+- **Runs on modest NAS too.** At least 2 cores and 4 GB RAM. In the background Pictscher works gently with pauses, videos are converted by the graphics unit (Intel QuickSync, AMD). The AI can be moved to a stronger PC.
+- **TV and projector.** Slideshow with crossfades in 4K, controlled with the remote, Android app on Android TV too.
 
-## Herunterladen
+## Download
 
 | | |
 |---|---|
-| **Android-App** | [Pictscher-APK](https://zerokool.ch/pictscher.apk) oder aus dem [neuesten Release](https://github.com/blauersamtt/pictscher/releases/latest) |
-| **Server fürs NAS** | Docker-Images `ghcr.io/blauersamtt/pictscher` und `ghcr.io/blauersamtt/pictscher-ki`, Installation siehe unten |
-| **Alles an einem Ort** | [zerokool.ch/projekte/pictscher](https://zerokool.ch/projekte/pictscher/) mit Prüfsummen und Anleitung |
+| **Android app** | [Pictscher APK](https://zerokool.ch/pictscher.apk) or from the [latest release](https://github.com/blauersamtt/pictscher/releases/latest) |
+| **Server for your NAS** | Docker images `ghcr.io/blauersamtt/pictscher` and `ghcr.io/blauersamtt/pictscher-ki`, see installation below |
+| **Everything in one place** | [zerokool.ch/en/projekte/pictscher](https://zerokool.ch/en/projekte/pictscher/) with checksums and a guide |
 
-## Installieren
+## Install
 
-Pictscher ist nur im Heimnetz und über ein VPN wie Tailscale erreichbar, nie offen im Internet.
+Pictscher is only reachable on your home network and through a VPN like Tailscale, never openly on the internet.
 
-**Mit Docker** (Synology, TrueNAS, jeder Linux-Server):
+**With Docker** (Synology, TrueNAS, any Linux server):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/blauersamtt/pictscher/main/docker/install.sh | sh
 ```
 
-Das Skript fragt nach dem Fotoordner, legt [`docker-compose.yml`](docker/docker-compose.yml) samt `.env` an und startet Pictscher mit seiner Datenbank. Danach `http://<NAS-Adresse>:3210` öffnen: Ein Assistent führt durch die Einrichtung.
+The script asks for your photo folder, creates [`docker-compose.yml`](docker/docker-compose.yml) plus `.env` and starts Pictscher with its database. Then open `http://<NAS-address>:3210`: a wizard guides you through the setup.
 
-**Unraid:** Schritt-für-Schritt-Anleitung in [`docs/UNRAID.md`](docs/UNRAID.md), Vorlagen in [`docker/unraid/`](docker/unraid/).
+**Unraid:** step-by-step guide in [`docs/UNRAID.md`](docs/UNRAID.md) (German), templates in [`docker/unraid/`](docker/unraid/).
 
-**KI:** Gesichter, Suche in Worten und Text in Bildern übernimmt der Zusatz-Container `pictscher-ki` (in der Compose-Datei schon dabei). Er lädt beim ersten Start rund 1 GB Modelle und braucht danach kein Internet. Mit Nvidia-Grafikkarte das Image `pictscher-ki:latest-gpu` nehmen. Mehrere KI-Adressen in `PZ_KI_URL` (mit Komma) erlauben einen stärkeren PC als Helfer: Ist er an, rechnet er, sonst das NAS.
+**AI:** Faces, search in plain words and text in images are handled by the extra container `pictscher-ki` (already included in the compose file). It downloads about 1 GB of models on first start and needs no internet after that. With an Nvidia graphics card, use the image `pictscher-ki:latest-gpu`. Several AI addresses in `PZ_KI_URL` (comma-separated) let a stronger PC help out: when it's on, it does the work, otherwise the NAS does.
 
-**Aktualisieren:** `docker compose pull && docker compose up -d`. Pictscher meldet neue Versionen in den Einstellungen.
+**Update:** `docker compose pull && docker compose up -d`. Pictscher shows new versions in the settings.
 
-## Inhalt
+## Contents
 
-| Ordner | Inhalt |
+| Folder | Contents |
 |---|---|
 | [`server/`](server/) | Server (TypeScript, Fastify, PostgreSQL) |
-| [`web/`](web/) | Weboberfläche (SvelteKit) |
-| [`ki/`](ki/) | KI-Dienst (Python, ONNX): Gesichter, Bildsuche, Texterkennung |
-| [`app/`](app/) | Android-App (Flutter) |
-| [`docker/`](docker/) | Compose-Datei, Installationsskript, Unraid-Vorlage |
-| [`docs/KONZEPT.md`](docs/KONZEPT.md) | Das vollständige Konzept |
-| [`brand/`](brand/) | Brandbook (`brand/index.html`), Logo, App-Icon, Design-Tokens |
+| [`web/`](web/) | Web interface (SvelteKit) |
+| [`ki/`](ki/) | AI service (Python, ONNX): faces, image search, text recognition |
+| [`app/`](app/) | Android app (Flutter) |
+| [`docker/`](docker/) | Compose file, install script, Unraid template |
+| [`docs/KONZEPT.md`](docs/KONZEPT.md) | The full concept (German) |
+| [`brand/`](brand/) | Brandbook (`brand/index.html`), logo, app icon, design tokens |
 
-## Entwickeln
+The code and the interface are written in German first (`ki` = AI, `ordner` = folder); the app and the web interface are available in English too.
+
+## Development
 
 ```sh
 npm install
-npm run dev:db       # lokale Postgres-Datenbank ohne Docker
-npm run dev:server   # Server auf Port 3210
-npm run dev:web      # Weboberfläche mit Hot-Reload auf Port 5173
-npm run orte -w server   # Ortsliste (GeoNames) einmal herunterladen
-# KI: cd ki && python -m venv .venv && .venv/bin/pip install -r requirements.txt
-#     PZ_KI_MODELLE=../.dev/modelle .venv/bin/python -m pictscher_ki.main   (Port 3003, PZ_KI_URL=http://localhost:3003)
-npm test             # Tests (API-Tests mit PZ_TEST_DATENBANK_URL)
+npm run dev:db       # local Postgres database without Docker
+npm run dev:server   # server on port 3210
+npm run dev:web      # web interface with hot reload on port 5173
+npm run orte -w server   # download the place list (GeoNames) once
+# AI: cd ki && python -m venv .venv && .venv/bin/pip install -r requirements.txt
+#     PZ_KI_MODELLE=../.dev/modelle .venv/bin/python -m pictscher_ki.main   (port 3003, PZ_KI_URL=http://localhost:3003)
+npm test             # tests (API tests with PZ_TEST_DATENBANK_URL)
 ```
 
-Brandbook lokal ansehen:
+View the brandbook locally:
 
 ```sh
 python -m http.server 8765
-# dann http://localhost:8765/brand/ öffnen
+# then open http://localhost:8765/brand/
 ```
 
-## Fahrplan
+## Roadmap
 
-0. **Marke:** Brandbook, Logo, App-Icon ✓
-1. **Server und Web:** echte Ordner, Upload, Benutzer und Rechte, Installation, Unraid-Vorlage ✓
-2. **Android-App:** Ansehen, Backup, Ordner verwalten ✓
-3. **KI:** Gesichter, Suche in Worten, Text, Karte, Orte, Duplikate, KI-Helfer ← *jetzt* (Haustiere als eigene Gruppen folgen)
-4. **Rest:** PhotoPrism-Import, Alben, Papierkorb, Erinnerungen, Bearbeiten, OIDC
+0. **Brand:** brandbook, logo, app icon ✓
+1. **Server and web:** real folders, upload, users and permissions, installation, Unraid template ✓
+2. **Android app:** viewing, backup, managing folders ✓
+3. **AI:** faces, search in plain words, text, map, places, duplicates, AI helper ← *now* (pets as their own groups are next)
+4. **The rest:** PhotoPrism import, albums, trash, memories, editing, OIDC
 
-## Lizenz
+## License
 
-[AGPL-3.0](LICENSE) © Noah · ein Projekt von [zerokool.ch](https://zerokool.ch)
+[AGPL-3.0](LICENSE) © Noah · a project by [zerokool.ch](https://zerokool.ch)
 
-Verwendete Modelle und Daten (alle frei nutzbar, auch kommerziell):
+Models and data used (all free to use, commercially too):
 
-| Was | Quelle | Lizenz |
+| What | Source | License |
 |---|---|---|
-| Bildsuche (mehrsprachiges CLIP, XLM-RoBERTa ViT-B/32) | LAION / OpenCLIP, ONNX-Fassung von Immich | MIT |
-| Gesichter finden (YuNet) | OpenCV Zoo | MIT |
-| Gesichter erkennen (SFace) | OpenCV Zoo | Apache 2.0 |
-| Text in Bildern (RapidOCR / PP-OCR) | RapidAI, PaddleOCR | Apache 2.0 |
-| Ortsnamen (cities1000) | [GeoNames](https://www.geonames.org) | CC BY 4.0 |
-| Karte | © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende, [Leaflet](https://leafletjs.com) | ODbL, BSD-2 |
+| Image search (multilingual CLIP, XLM-RoBERTa ViT-B/32) | LAION / OpenCLIP, ONNX version by Immich | MIT |
+| Finding faces (YuNet) | OpenCV Zoo | MIT |
+| Recognising faces (SFace) | OpenCV Zoo | Apache 2.0 |
+| Text in images (RapidOCR / PP-OCR) | RapidAI, PaddleOCR | Apache 2.0 |
+| Place names (cities1000) | [GeoNames](https://www.geonames.org) | CC BY 4.0 |
+| Map | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, [Leaflet](https://leafletjs.com) | ODbL, BSD-2 |
