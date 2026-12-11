@@ -80,7 +80,8 @@ export async function benutzerAusAnfrage(req: FastifyRequest): Promise<Benutzer 
 
 export function cookieSetzen(antwort: FastifyReply, token: string): void {
   antwort.setCookie(COOKIE, token, {
-    path: '/', httpOnly: true, sameSite: 'lax', secure: config.sicheresCookie, maxAge: LAUFZEIT_MS / 1000,
+    // Über HTTPS (direkt oder hinter einem Proxy mit PZ_HINTER_PROXY=1) automatisch nur verschlüsselt senden
+    path: '/', httpOnly: true, sameSite: 'lax', secure: config.sicheresCookie || antwort.request.protocol === 'https', maxAge: LAUFZEIT_MS / 1000,
   });
 }
 
@@ -88,12 +89,22 @@ export function cookieLoeschen(antwort: FastifyReply): void {
   antwort.clearCookie(COOKIE, { path: '/' });
 }
 
-/** Einfache Bremse gegen Passwort-Raten: pro IP+Benutzername max. 10 Fehlversuche in 15 Minuten. */
+/**
+ * Bremse gegen Passwort-Raten: Fehlversuche je Schlüssel in 15 Minuten. Die Anmeldung zählt zweimal:
+ * pro IP+Benutzername (10 Versuche) und pro Konto über alle IPs (100 Versuche, gegen Raten von vielen Rechnern aus).
+ */
 const fehlversuche = new Map<string, { anzahl: number; bis: number }>();
+export const KONTO_GRENZE = 100;
 
-export function bremsePruefen(schluessel: string): void {
+// Abgelaufene Einträge regelmässig wegräumen, damit zufällige Namen den Speicher nicht füllen
+setInterval(() => {
+  const jetzt = Date.now();
+  for (const [k, e] of fehlversuche) if (e.bis < jetzt) fehlversuche.delete(k);
+}, 5 * 60_000).unref();
+
+export function bremsePruefen(schluessel: string, grenze = 10): void {
   const e = fehlversuche.get(schluessel);
-  if (e && e.bis > Date.now() && e.anzahl >= 10) {
+  if (e && e.bis > Date.now() && e.anzahl >= grenze) {
     throw new HttpFehler(429, 'Zu viele Versuche. Bitte in ein paar Minuten nochmals.', 'zu_viele_versuche');
   }
 }

@@ -8,7 +8,7 @@ function zahl(wert: string | undefined, standard: number): number {
 
 /** Alle Einstellungen kommen aus Umgebungsvariablen (PZ_…), damit Docker sie setzen kann. */
 export const config = {
-  version: '0.3.4',
+  version: '0.3.5',
   port: zahl(process.env.PZ_PORT, 3210),
   host: process.env.PZ_HOST ?? '0.0.0.0',
   datenbankUrl: process.env.PZ_DATENBANK_URL ?? 'postgres://pictscher:pictscher@localhost:5432/pictscher',
@@ -36,6 +36,8 @@ export const config = {
   videoKerne: zahl(process.env.PZ_VIDEO_KERNE, Math.max(1, Math.min(2, Math.floor(os.availableParallelism() / 4)))),
   /** Nur über HTTPS? Dann wird das Sitzungs-Cookie als secure markiert. */
   sicheresCookie: process.env.PZ_SICHERES_COOKIE === '1',
+  /** Grösste erlaubte Datei beim Hochladen, in GB. Schützt davor, dass jemand mit einer Datei die Platte füllt. */
+  maxDateiGb: zahl(process.env.PZ_MAX_DATEI_GB, 20),
   papierkorbTage: zahl(process.env.PZ_PAPIERKORB_TAGE, 30),
   /** Wie lange eine verschwundene Datei auf ihr Wiederauftauchen (Verschieben) wartet. */
   vermisstMinuten: zahl(process.env.PZ_VERMISST_MINUTEN, 10),

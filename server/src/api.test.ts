@@ -105,9 +105,21 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
   it('richtet beim ersten Start einen Admin ein, danach nie wieder', async () => {
     expect((await app.inject({ url: '/api/einrichtung' })).json().eingerichtet).toBe(false);
     const daten = { anzeigename: 'Noah', benutzername: 'noah', passwort: 'geheim1234', heimnetz: null, tailscale: null };
+    // Im Heimnetz ohne Code; über einen Proxy (oder von aussen) nur mit dem Code aus dem Protokoll
+    expect((await app.inject({ url: '/api/einrichtung' })).json().codeNoetig).toBe(false);
+    const vonAussen = { 'x-forwarded-for': '203.0.113.7' };
+    expect((await app.inject({ url: '/api/einrichtung', headers: vonAussen })).json().codeNoetig).toBe(true);
+    const ohneCode = await app.inject({ method: 'POST', url: '/api/einrichtung', headers: vonAussen, payload: daten });
+    expect(ohneCode.statusCode).toBe(403);
+    const falsch = await app.inject({ method: 'POST', url: '/api/einrichtung', headers: vonAussen, payload: { ...daten, code: 'AAAAA-AAAAA' } });
+    expect(falsch.statusCode).toBe(403);
     expect((await app.inject({ method: 'POST', url: '/api/einrichtung', payload: daten })).statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: '/api/einrichtung', payload: { ...daten, benutzername: 'boese' } })).statusCode).toBeGreaterThanOrEqual(400);
     admin = await anmelden('noah', 'geheim1234');
+    // Nach der Einrichtung verrät die offene Schnittstelle keine Pfade mehr
+    const stand = (await app.inject({ url: '/api/einrichtung' })).json();
+    expect(stand.eingerichtet).toBe(true);
+    expect(stand.bibliothek).toBeUndefined();
     expect(await existiert('Benutzer/Noah')).toBe(true);
     expect(await existiert('Familie')).toBe(true);
   });
@@ -125,6 +137,14 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
       headers: { origin: 'https://boese.example', host: 'nas:3210', authorization: `Bearer ${admin}` },
     });
     expect(r.statusCode).toBe(403);
+  });
+
+  it('schickt Sicherheits-Header mit', async () => {
+    const r = await app.inject({ url: '/api/einrichtung' });
+    expect(r.headers['x-content-type-options']).toBe('nosniff');
+    expect(r.headers['x-frame-options']).toBe('DENY');
+    expect(String(r.headers['content-security-policy'])).toContain("frame-ancestors 'none'");
+    expect(String(r.headers['content-security-policy'])).toContain("object-src 'none'");
   });
 
   let meine = '';
@@ -324,7 +344,7 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     expect(await existiert('Leer')).toBe(false);
   });
 
-  it('legt pro Person einen Backup-Ordner an, den nur sie (und Admins) sieht', async () => {
+  it('legt pro Person einen Backup-Ordner an, den nur sie sieht, auch kein Admin', async () => {
     const ziel = (await senden('/backup/ziel', {}, mia)).daten.ordnerId;
     expect(ziel).toMatch(/^[0-9a-f-]{36}$/);
     expect((await senden('/backup/ziel', {}, mia)).daten.ordnerId).toBe(ziel);
@@ -334,11 +354,40 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     const adminZiel = (await senden('/backup/ziel', {})).daten.ordnerId;
     expect(adminZiel).not.toBe(ziel);
     const adminBackup = (await holen('/bereiche')).daten.bereiche.find((x: any) => x.art === 'backup');
-    expect(adminBackup.name).toBe('Backup');
-    const inhalt = (await holen(`/ordner/${adminBackup.ordnerId}`)).daten.unterordner.map((u: any) => u.id).sort();
-    expect(inhalt).toEqual([ziel, adminZiel].sort());
-    // Mia sieht den Ordner des Admins nicht
+    expect(adminBackup).toMatchObject({ ordnerId: adminZiel, name: 'Backup' });
+    // Gegenseitig unsichtbar: Mia sieht den Ordner des Admins nicht, der Admin den von Mia auch nicht
     expect((await holen(`/ordner/${adminZiel}`, mia)).status).toBe(404);
+    expect((await holen(`/ordner/${ziel}`)).status).toBe(404);
+    const miaFoto = (await hochladen(ziel, [{ name: 'privat.jpg', inhalt: bild(150) }], mia)).daten.ergebnisse[0];
+    expect(miaFoto.status).toBe('neu');
+    expect((await app.inject({ url: `/api/medien/${miaFoto.id}/original`, headers: { authorization: `Bearer ${admin}` } })).statusCode).toBe(404);
+  });
+
+  it('zeigt den Papierkorb aus Backups und privaten Bereichen nur der Person selbst', async () => {
+    const ziel = (await senden('/backup/ziel', {}, mia)).daten.ordnerId;
+    const weg = (await senden(`/ordner/${ziel}/unterordner`, { name: 'Weg' }, mia)).daten.id;
+    expect((await anfrage('DELETE', `/ordner/${weg}`, mia)).status).toBe(200);
+    const miaKorb = (await holen('/papierkorb', mia)).daten.eintraege;
+    const eintrag = miaKorb.find((e: any) => e.urspruenglicher_pfad.endsWith('/Weg'));
+    expect(eintrag).toBeTruthy();
+    // Der Admin sieht den Eintrag nicht und kann ihn weder zurückholen noch löschen
+    expect((await holen('/papierkorb')).daten.eintraege.some((e: any) => e.id === eintrag.id)).toBe(false);
+    expect((await senden(`/papierkorb/${eintrag.id}/wiederherstellen`)).status).toBeGreaterThanOrEqual(400);
+    expect((await anfrage('DELETE', `/papierkorb/${eintrag.id}`, admin)).status).toBeGreaterThanOrEqual(400);
+    expect((await holen('/papierkorb', mia)).daten.eintraege.some((e: any) => e.id === eintrag.id)).toBe(true);
+  });
+
+  it('bindet nur Ordner ein, die sich nicht mit Pictscher selbst überschneiden', async () => {
+    expect((await senden('/bibliotheken', { name: 'Alles', pfad: wurzel })).status).toBeGreaterThanOrEqual(400);
+    expect((await senden('/bibliotheken', { name: 'Familie2', pfad: path.join(wurzel, 'Familie') })).status).toBeGreaterThanOrEqual(400);
+    expect((await senden('/bibliotheken', { name: 'Oben', pfad: tmp })).status).toBeGreaterThanOrEqual(400);
+    expect((await senden('/bibliotheken', { name: 'Daten', pfad: path.join(tmp, 'daten') })).status).toBeGreaterThanOrEqual(400);
+    const archiv = path.join(tmp, 'archiv');
+    await fs.mkdir(path.join(archiv, 'alt'), { recursive: true });
+    expect((await senden('/bibliotheken', { name: 'Archiv', pfad: archiv })).status).toBe(200);
+    // Nicht doppelt und nicht darin verschachtelt
+    expect((await senden('/bibliotheken', { name: 'Archiv alt', pfad: path.join(archiv, 'alt') })).status).toBeGreaterThanOrEqual(400);
+    expect((await senden('/bibliotheken', { name: 'Fremd' }, mia)).status).toBeGreaterThanOrEqual(400);
   });
 
   it('legt ins Backup auch Fotos, die schon in einem anderen Bereich liegen', async () => {

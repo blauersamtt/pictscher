@@ -19,11 +19,16 @@
 	let tailscale = $state('');
 	let fehler = $state('');
 	let laeuft = $state(false);
+	// Ausserhalb des Heimnetzes verlangt der Server einen Einmal-Code aus seinem Protokoll
+	let codeNoetig = $state(false);
+	let code = $state('');
 
 	onMount(async () => {
 		heimnetz = location.origin;
 		try {
-			bibliothek = (await get<{ bibliothek: string }>('/einrichtung')).bibliothek;
+			const e = await get<{ bibliothek?: string; codeNoetig?: boolean }>('/einrichtung');
+			bibliothek = e.bibliothek ?? '';
+			codeNoetig = !!e.codeNoetig;
 		} catch {
 			/* egal */
 		}
@@ -55,7 +60,14 @@
 		fehler = '';
 		laeuft = true;
 		try {
-			await post('/einrichtung', { anzeigename, benutzername, passwort, heimnetz: heimnetz.trim() || null, tailscale: tailscale.trim() || null });
+			await post('/einrichtung', {
+				anzeigename,
+				benutzername,
+				passwort,
+				heimnetz: heimnetz.trim() || null,
+				tailscale: tailscale.trim() || null,
+				...(codeNoetig ? { code: code.trim() } : {})
+			});
 			schritt = 4;
 		} catch (f) {
 			fehler = f instanceof Error ? f.message : String(f);
@@ -99,6 +111,13 @@
 				</label>
 				<label class="feld"><span>{t('Passwort')}</span><input class="eingabe" type="password" bind:value={passwort} required autocomplete="new-password" /></label>
 				<label class="feld"><span>{t('Passwort wiederholen')}</span><input class="eingabe" type="password" bind:value={passwort2} required autocomplete="new-password" /></label>
+				{#if codeNoetig}
+					<label class="feld">
+						<span>{t('Einrichtungs-Code')}</span>
+						<input class="eingabe mono" bind:value={code} required autocapitalize="characters" autocomplete="off" placeholder="XXXXX-XXXXX" />
+						<small>{t('Du bist nicht im Heimnetz. Zum Schutz steht ein Code im Protokoll des Servers (Docker-Log), z. B. mit «docker logs pictscher».')}</small>
+					</label>
+				{/if}
 				{#if fehler}<p class="fehlertext">{fehler}</p>{/if}
 				<div class="knoepfe">
 					<button type="button" class="knopf" onclick={() => (schritt = 1)}>{t('Zurück')}</button>

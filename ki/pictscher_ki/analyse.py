@@ -21,8 +21,16 @@ _gesicht_sperre = threading.Lock()
 _text_sperre = threading.Lock()
 
 
+# Gegen «Bildbomben»: Pictscher schickt Vorschaubilder (höchstens 2048 px); alles über 100 Megapixel ist verdächtig.
+Image.MAX_IMAGE_PIXELS = 100_000_000
+# Nur die Formate, die Pictscher schickt; exotische Decoder bleiben aus
+FORMATE = ["WEBP", "JPEG", "PNG"]
+
+
 def bild_laden(daten: bytes) -> Image.Image:
-    bild = Image.open(io.BytesIO(daten))
+    bild = Image.open(io.BytesIO(daten), formats=FORMATE)
+    if bild.width * bild.height > Image.MAX_IMAGE_PIXELS:
+        raise ValueError("Bild zu gross")
     bild.draft("RGB", (MAX_SEITE, MAX_SEITE))
     bild = bild.convert("RGB")
     if max(bild.size) > MAX_SEITE:
