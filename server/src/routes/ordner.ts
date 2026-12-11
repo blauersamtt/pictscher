@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { db } from '../db/db.js';
-import { ungueltig } from '../lib/fehler.js';
+import { HttpFehler, ungueltig } from '../lib/fehler.js';
 import { absolut, relVerbinden, wirdIgnoriert } from '../lib/pfad.js';
 import { artVon } from '../media/arten.js';
 import {
@@ -192,11 +192,13 @@ export async function ordnerRouten(app: FastifyInstance): Promise<void> {
       }
       try {
         const r = await dateiAufnehmen(b, zielId, relpfad, teil.filename, teil.file);
-        if (teil.file.truncated) throw ungueltig('Die Datei ist zu gross.');
         ergebnisse.push({ ...r, datei: teil.filename });
       } catch (fehler) {
         teil.file.resume();
-        ergebnisse.push({ status: 'uebersprungen', grund: (fehler as Error).message, datei: teil.filename });
+        // Eigene Meldungen weitergeben; technische Fehler (mit Pfaden des Servers) nur ins Protokoll
+        if (!(fehler instanceof HttpFehler)) req.log.error(fehler);
+        const grund = fehler instanceof HttpFehler ? fehler.message : 'Die Datei konnte nicht gespeichert werden.';
+        ergebnisse.push({ status: 'uebersprungen', grund, datei: teil.filename });
       }
       relpfad = '';
     }

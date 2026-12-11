@@ -24,6 +24,8 @@ services:
       # KI (Gesichter, Suche in Worten, Text in Bildern). Leer lassen = ohne KI.
       # Mehrere Adressen mit Komma: die erste erreichbare rechnet (z. B. ein PC mit Grafikkarte, sonst das NAS).
       PZ_KI_URL: ${PZ_KI_URL-http://ki:3003}
+      # Gemeinsames Geheimnis mit der KI (install.sh erzeugt es); ohne kann jeder im Netz die KI benutzen
+      PZ_KI_SCHLUESSEL: ${PZ_KI_SCHLUESSEL:-}
       TZ: ${TZ:-Europe/Zurich}
     # Videos mit der Grafikeinheit umwandeln (Intel QuickSync, AMD) spart sehr viel Rechenleistung.
     # Einschalten, wenn /dev/dri vorhanden ist; group_add = Gruppe, der /dev/dri/renderD128 gehört (ls -ln /dev/dri).
@@ -65,6 +67,7 @@ services:
     restart: unless-stopped
     user: "${PZ_UID:-1000}:${PZ_GID:-1000}"
     environment:
+      PZ_KI_SCHLUESSEL: ${PZ_KI_SCHLUESSEL:-}
       TZ: ${TZ:-Europe/Zurich}
     volumes:
       - ${PZ_KI_MODELLE:-./ki-modelle}:/modelle

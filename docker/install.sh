@@ -39,6 +39,8 @@ else wget -qO "$ZIEL/docker-compose.yml" "$QUELLE/docker-compose.yml"; fi
 
 # Zufälliges Datenbank-Passwort, wird nur in der .env auf dem NAS gespeichert
 PASSWORT=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+# Ebenso ein Schlüssel, damit nur Pictscher die KI benutzen kann
+KI_SCHLUESSEL=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 umask 077
 cat >"$ZIEL/.env" <<EOF
 PZ_FOTOS=$FOTOS
@@ -47,6 +49,7 @@ PZ_DATENBANK=./datenbank
 PZ_EXTERN=./extern
 PZ_KI_MODELLE=./ki-modelle
 PZ_DB_PASSWORT=$PASSWORT
+PZ_KI_SCHLUESSEL=$KI_SCHLUESSEL
 PZ_UID=$UID_
 PZ_GID=$GID_
 PZ_PORT=$PORT

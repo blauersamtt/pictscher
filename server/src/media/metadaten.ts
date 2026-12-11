@@ -77,7 +77,7 @@ function text(wert: unknown): string | null {
 
 async function videoCodec(datei: string): Promise<string | null> {
   try {
-    const { stdout } = await ausfuehren(config.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', datei], { timeout: 30_000 });
+    const { stdout } = await ausfuehren(config.ffprobe, ['-v', 'error', '-protocol_whitelist', 'file', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', datei], { timeout: 30_000 });
     return stdout.trim() || null;
   } catch {
     return null;

@@ -25,11 +25,42 @@ export function bibliothekLogSetzen(l: typeof log): void {
   log = l;
 }
 
+/** Liegt a in b, b in a, oder sind sie gleich? */
+export function pfadeUeberlappen(a: string, b: string): boolean {
+  const drin = (eltern: string, kind: string) => {
+    const rel = path.relative(eltern, kind);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
+  return drin(a, b) || drin(b, a);
+}
+
+/**
+ * Ein eingebundener Ordner darf weder die Bibliothek noch die internen Daten enthalten oder darin liegen,
+ * und sich nicht mit einem anderen eingebundenen Ordner überschneiden. Sonst könnte ein Admin über
+ * «Ordner einbinden» private Bereiche und Backups anderer lesen.
+ */
+async function externerPfadErlaubt(pfad: string): Promise<void> {
+  const echt = async (p: string) => fs.realpath(p).catch(() => path.resolve(p));
+  for (const geschuetzt of [config.bibliothekPfad, config.datenPfad]) {
+    if (pfadeUeberlappen(pfad, await echt(geschuetzt))) {
+      throw ungueltig('Dieser Ordner überschneidet sich mit der Pictscher-Bibliothek oder ihren internen Daten. Bitte einen Ordner ausserhalb wählen.');
+    }
+  }
+  for (const bib of await db.selectFrom('bibliothek').select(['pfad', 'name']).execute()) {
+    if (pfadeUeberlappen(pfad, await echt(bib.pfad))) {
+      throw konflikt(`Dieser Ordner überschneidet sich mit dem schon eingebundenen Bereich «${bib.name}».`);
+    }
+  }
+}
+
 export async function bibliothekAnlegen(werte: { name: string; pfad: string; art: BibliothekArt; besitzerId: string | null; nurLesen?: boolean }): Promise<Bibliothek> {
-  const pfad = path.resolve(werte.pfad);
+  let pfad = path.resolve(werte.pfad);
   if (werte.art === 'extern') {
     const st = await fs.stat(pfad).catch(() => null);
     if (!st?.isDirectory()) throw ungueltig(`Den Ordner ${pfad} gibt es nicht (oder er ist im Container nicht eingebunden).`);
+    // Verknüpfungen auflösen, damit niemand über einen Umweg die Bibliothek selbst einbindet
+    pfad = await fs.realpath(pfad);
+    await externerPfadErlaubt(pfad);
   } else {
     await fs.mkdir(pfad, { recursive: true });
   }
@@ -149,16 +180,26 @@ export async function backupZielFuer(b: Benutzer): Promise<string> {
     .where('f.benutzer_id', '=', b.id).where('o.bibliothek_id', '=', bib.id).where('o.vermisst_seit', 'is', null)
     .where('o.rel_pfad', '<>', '').where(sql<boolean>`strpos(o.rel_pfad, '/') = 0`).executeTakeFirst();
   if (da) return da.id;
-  let name: string;
+  let wunsch: string;
   try {
-    name = nameGueltig(b.anzeigename);
+    wunsch = nameGueltig(b.anzeigename);
   } catch {
-    name = b.benutzername;
+    wunsch = b.benutzername;
   }
-  // Gehört der Ordner schon jemand anderem (gleicher Anzeigename)? Dann der Benutzername.
-  const fremd = await db.selectFrom('freigabe as f').innerJoin('ordner as o', 'o.id', 'f.ordner_id').select('f.benutzer_id')
-    .where('o.bibliothek_id', '=', bib.id).where(sql<boolean>`lower(o.rel_pfad) = lower(${name})`).executeTakeFirst();
-  if (fremd && fremd.benutzer_id !== b.id) name = b.benutzername;
+  // Gehört der Ordner schon jemand anderem (gleicher Anzeige- oder Benutzername)? Dann einen freien Namen suchen,
+  // sonst bekäme die neue Person Zugriff auf das Backup der anderen.
+  const kandidaten = [wunsch, b.benutzername, ...Array.from({ length: 50 }, (_, i) => `${b.benutzername}-${i + 2}`)];
+  let name: string | null = null;
+  for (const k of kandidaten) {
+    const fremd = await db.selectFrom('freigabe as f').innerJoin('ordner as o', 'o.id', 'f.ordner_id').select('f.benutzer_id')
+      .where('o.bibliothek_id', '=', bib.id).where('f.benutzer_id', '<>', b.id)
+      .where(sql<boolean>`(lower(o.rel_pfad) = lower(${k}) or starts_with(lower(o.rel_pfad), lower(${k + '/'})))`).executeTakeFirst();
+    if (!fremd) {
+      name = k;
+      break;
+    }
+  }
+  if (!name) throw konflikt('Für das Backup wurde kein freier Ordnername gefunden.');
   await fs.mkdir(absolut(bib.pfad, name), { recursive: true });
   const id = await ordnerSicherstellen(bib, name);
   await db.insertInto('freigabe').values({ ordner_id: id, benutzer_id: b.id, stufe: BEARBEITEN, erteilt_von: null })

@@ -1,7 +1,8 @@
-import type { FastifyInstance } from 'fastify';
+import crypto from 'node:crypto';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
-  alleSitzungenBeenden, bremsePruefen, cookieLoeschen, cookieSetzen, fehlversuchMerken, fehlversucheVergessen,
+  alleSitzungenBeenden, bremsePruefen, cookieLoeschen, cookieSetzen, fehlversuchMerken, fehlversucheVergessen, KONTO_GRENZE,
   passwortGenug, passwortHashen, passwortPruefen, sitzungBeenden, sitzungErstellen, tokenAus,
 } from '../auth/anmeldung.js';
 import { config } from '../config.js';
@@ -51,10 +52,49 @@ export function benutzerAntwort(b: { id: string; benutzername: string; anzeigena
 
 let einrichtungLaeuft = false;
 
+/**
+ * Einmal-Code für die Einrichtung. Ohne ihn könnte auf einem Server im Internet jemand Fremdes als Erster
+ * die Einrichtung abschliessen und Admin werden. Er steht beim Start im Protokoll des Servers.
+ * Im Heimnetz (direkte Anfrage von einer privaten Adresse) braucht es ihn nicht.
+ */
+const einrichtungsCode = crypto.randomBytes(5).toString('hex').toUpperCase().replace(/(.{5})/, '$1-');
+
+/** 127/8, 10/8, 172.16/12, 192.168/16, 100.64/10 (Tailscale), ::1, fc00::/7, fe80::/10 */
+export function istPrivateAdresse(ip: string): boolean {
+  const v4 = ip.replace(/^::ffff:/i, '');
+  const t = v4.split('.').map(Number);
+  if (t.length === 4 && t.every((x) => Number.isInteger(x) && x >= 0 && x <= 255)) {
+    const [a, b] = t as [number, number];
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  }
+  const v6 = ip.toLowerCase();
+  return v6 === '::1' || /^f[cd][0-9a-f]{2}:/.test(v6) || /^fe[89ab][0-9a-f]:/.test(v6);
+}
+
+/** Kommt die Anfrage direkt aus dem Heimnetz? Hinter einem Proxy (X-Forwarded-For) zählt nur, was dieser meldet. */
+function codeNoetig(req: FastifyRequest): boolean {
+  const ueberProxy = !!req.headers['x-forwarded-for'] && process.env.PZ_HINTER_PROXY !== '1';
+  return ueberProxy || !istPrivateAdresse(req.ip);
+}
+
+function codeStimmt(eingabe: string | undefined): boolean {
+  const a = Buffer.from((eingabe ?? '').trim().toUpperCase()), b = Buffer.from(einrichtungsCode);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 export async function systemRouten(app: FastifyInstance): Promise<void> {
-  app.get('/einrichtung', async () => {
+  const anfangs = await db.selectFrom('benutzer').select(db.fn.countAll<number>().as('n')).executeTakeFirst().catch(() => null);
+  if (anfangs && Number(anfangs.n) === 0) {
+    app.log.warn(`Pictscher ist noch nicht eingerichtet. Einrichtungs-Code (nur nötig ausserhalb des Heimnetzes): ${einrichtungsCode}`);
+  }
+
+  app.get('/einrichtung', async (req) => {
     const anzahl = await db.selectFrom('benutzer').select(db.fn.countAll<number>().as('n')).executeTakeFirstOrThrow();
-    return { eingerichtet: Number(anzahl.n) > 0, version: config.version, bibliothek: config.bibliothekPfad };
+    const eingerichtet = Number(anzahl.n) > 0;
+    // Den Pfad der Bibliothek nur zeigen, solange die Einrichtung noch läuft (der Assistent braucht ihn)
+    return eingerichtet
+      ? { eingerichtet, version: config.version }
+      : { eingerichtet, version: config.version, bibliothek: config.bibliothekPfad, codeNoetig: codeNoetig(req) };
   });
 
   /** Erster Start: Admin anlegen, Bereiche anlegen, Adressen speichern, gleich anmelden. */
@@ -65,7 +105,16 @@ export async function systemRouten(app: FastifyInstance): Promise<void> {
       passwort: z.string(),
       heimnetz: adresse.optional(),
       tailscale: adresse.optional(),
+      code: z.string().max(40).optional(),
     }), req.body);
+    if (codeNoetig(req)) {
+      const bremse = `einrichtung|${req.ip}`;
+      bremsePruefen(bremse);
+      if (!codeStimmt(e.code)) {
+        fehlversuchMerken(bremse);
+        throw new HttpFehler(403, 'Der Einrichtungs-Code stimmt nicht. Er steht im Protokoll des Servers (Docker-Log).', 'code_falsch');
+      }
+    }
     // Zwei gleichzeitige Einrichtungen dürfen nicht beide einen Admin anlegen
     if (einrichtungLaeuft) throw konflikt('Die Einrichtung läuft gerade schon.');
     einrichtungLaeuft = true;
@@ -87,16 +136,19 @@ export async function systemRouten(app: FastifyInstance): Promise<void> {
   app.post('/anmelden', async (req, antwort) => {
     const e = pruefen(z.object({ benutzername: z.string().trim().min(1).max(64), passwort: z.string().min(1).max(512), geraet: z.string().max(200).optional() }), req.body);
     const name = e.benutzername.toLowerCase();
-    const bremse = `${req.ip}|${name}`;
+    const bremse = `${req.ip}|${name}`, konto = `konto|${name}`;
     bremsePruefen(bremse);
+    bremsePruefen(konto, KONTO_GRENZE);
     const b = await db.selectFrom('benutzer').selectAll().where('benutzername', '=', name).executeTakeFirst();
     // Auch bei unbekanntem Namen gleich lange rechnen, damit man Namen nicht erraten kann
     const ok = await passwortPruefen(b?.passwort_hash ?? '$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', e.passwort);
     if (!b || !ok || b.deaktiviert_am) {
       fehlversuchMerken(bremse);
+      fehlversuchMerken(konto);
       throw new HttpFehler(401, 'Benutzername oder Passwort stimmt nicht.', 'anmeldung_falsch');
     }
     fehlversucheVergessen(bremse);
+    fehlversucheVergessen(konto);
     const token = await sitzungErstellen(b.id, e.geraet ?? req.headers['user-agent'] ?? null);
     cookieSetzen(antwort, token);
     // Die App braucht das Token selbst (Bearer); der Browser nutzt das Cookie

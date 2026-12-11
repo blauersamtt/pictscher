@@ -26,6 +26,8 @@ from . import analyse, modelle
 VERSION = "0.2.0"
 SCHLUESSEL = os.environ.get("PZ_KI_SCHLUESSEL", "")
 OCR_AN = os.environ.get("PZ_KI_OCR", "an") != "aus"
+# Pictscher schickt Vorschaubilder von wenigen MB; grössere Anfragen sind Missbrauch
+MAX_BILD_BYTES = 32 * 1024 * 1024
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 app = FastAPI(title="Pictscher-KI", version=VERSION, docs_url=None, redoc_url=None)
@@ -55,7 +57,15 @@ def status(req: Request):
 async def bild_analysieren(req: Request, was: str = Query("clip,gesichter,text")):
     """Rohdaten des Bildes im Body (JPEG/WebP/PNG). Antwort: nur, was angefragt wurde."""
     _pruefen(req)
-    daten = await req.body()
+    # Grösse begrenzen, bevor alles im Speicher liegt
+    if int(req.headers.get("content-length") or 0) > MAX_BILD_BYTES:
+        raise HTTPException(413, "Bild zu gross.")
+    puffer = bytearray()
+    async for stueck in req.stream():
+        puffer.extend(stueck)
+        if len(puffer) > MAX_BILD_BYTES:
+            raise HTTPException(413, "Bild zu gross.")
+    daten = bytes(puffer)
     if not daten:
         raise HTTPException(400, "Kein Bild erhalten.")
     try:
@@ -86,8 +96,8 @@ class TextAnfrage(BaseModel):
 async def text_vektoren(req: Request, anfrage: TextAnfrage):
     """Suchbegriffe in Vektoren umwandeln (im selben Raum wie die Bilder)."""
     _pruefen(req)
-    if not anfrage.texte or len(anfrage.texte) > 64:
-        raise HTTPException(400, "1 bis 64 Texte.")
+    if not anfrage.texte or len(anfrage.texte) > 64 or any(len(t) > 1000 for t in anfrage.texte):
+        raise HTTPException(400, "1 bis 64 Texte mit je höchstens 1000 Zeichen.")
     from starlette.concurrency import run_in_threadpool
 
     return {"clip": [await run_in_threadpool(analyse.clip_text, t) for t in anfrage.texte]}
@@ -96,6 +106,11 @@ async def text_vektoren(req: Request, anfrage: TextAnfrage):
 def starten() -> None:
     import uvicorn
 
+    if not SCHLUESSEL:
+        logging.warning(
+            "PZ_KI_SCHLUESSEL ist leer: Jeder im Netz kann diesen KI-Dienst benutzen. "
+            "Bitte einen langen Schlüssel setzen, denselben auch im Pictscher-Container."
+        )
     uvicorn.run(app, host=os.environ.get("PZ_KI_HOST", "0.0.0.0"), port=int(os.environ.get("PZ_KI_PORT", "3003")), log_level="warning")
 
 

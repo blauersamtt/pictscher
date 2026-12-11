@@ -7,6 +7,7 @@ import heicDecode from 'heic-decode';
 import { config, pfade } from '../config.js';
 import type { MediumArt } from '../db/db.js';
 import { exiftool } from './metadaten.js';
+import { NUR_DATEIEN } from './video.js';
 
 const ausfuehren = promisify(execFile);
 sharp.cache(false);
@@ -23,9 +24,19 @@ export function vorschauPfad(id: string, groesse: Groesse): string {
   return path.join(pfade.vorschau, id.slice(0, 2), `${id}-${groesse}.webp`);
 }
 
+/**
+ * Grenzen gegen «Bildbomben» (winzige Datei, riesiges Bild), die beim Entpacken den Speicher sprengen.
+ * 250 Megapixel reichen für jedes Kamerabild und die meisten Panoramen.
+ */
+export const MAX_PIXEL = 250_000_000;
+const MAX_HEIC_BYTES = 200 * 1024 * 1024;
+
 async function heicLesen(datei: string): Promise<Sharp> {
+  // HEIC wird hier ganz in den Speicher gelesen und entpackt: Grösse vorher begrenzen
+  if ((await fs.stat(datei)).size > MAX_HEIC_BYTES) throw new Error('HEIC-Datei zu gross für eine Vorschau');
   const { width, height, data } = await heicDecode({ buffer: await fs.readFile(datei) });
-  return sharp(Buffer.from(data.buffer, data.byteOffset, data.byteLength), { raw: { width, height, channels: 4 } });
+  if (width * height > MAX_PIXEL) throw new Error('Bild zu gross für eine Vorschau');
+  return sharp(Buffer.from(data.buffer, data.byteOffset, data.byteLength), { raw: { width, height, channels: 4 }, limitInputPixels: MAX_PIXEL });
 }
 
 /** RAW-Dateien enthalten fast immer ein fertiges JPEG der Kamera. Das nehmen wir. */
@@ -53,11 +64,11 @@ async function videoBild(datei: string, dauerMs: number | null): Promise<Sharp> 
   const sekunde = dauerMs && dauerMs > 2000 ? '1' : '0';
   const { stdout } = await ausfuehren(
     config.ffmpeg,
-    ['-v', 'error', '-threads', '1', '-ss', sekunde, '-i', datei, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'],
+    ['-v', 'error', '-threads', '1', '-ss', sekunde, ...NUR_DATEIEN, '-i', datei, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'],
     { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 60_000 },
   );
   if (!stdout.length) throw new Error('ffmpeg lieferte kein Bild');
-  return sharp(stdout);
+  return sharp(stdout, { limitInputPixels: MAX_PIXEL });
 }
 
 async function quelleOeffnen(datei: string, id: string, art: MediumArt, mime: string | null, dauerMs: number | null): Promise<Sharp> {
@@ -66,14 +77,14 @@ async function quelleOeffnen(datei: string, id: string, art: MediumArt, mime: st
   if (mime === 'image/heic' || mime === 'image/heif') {
     // sharp kann HEIC nur, wenn libvips mit HEVC gebaut ist; sonst über libheif (WebAssembly)
     try {
-      const s = sharp(datei, { failOn: 'none' });
+      const s = sharp(datei, { failOn: 'none', limitInputPixels: MAX_PIXEL });
       await s.metadata();
       return s;
     } catch {
       return heicLesen(datei);
     }
   }
-  return sharp(datei, { failOn: 'none', animated: false, limitInputPixels: 1e9 });
+  return sharp(datei, { failOn: 'none', animated: false, limitInputPixels: MAX_PIXEL });
 }
 
 /** Erzeugt beide Vorschaugrössen. Wirft bei Fehlern, damit der Auftrag als 'fehler' markiert wird. */
