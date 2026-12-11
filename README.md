@@ -4,7 +4,21 @@
 
 Pictscher ist ein selbst gehostetes Fotosystem für NAS und Heimserver: Weboberfläche, Android-App mit Backup, **echte Ordner und Unterordner direkt im System**, Gesichtserkennung und KI-Suche, alles lokal.
 
-> **Status:** in Arbeit · Stufe 3 (KI). Erste Testversion, noch kein offizielles Release.
+<p align="center">
+  <a href="https://github.com/blauersamtt/pictscher/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/blauersamtt/pictscher?label=release&color=FF8A3D"></a>
+  <a href="LICENSE"><img alt="Lizenz: AGPL-3.0" src="https://img.shields.io/badge/lizenz-AGPL--3.0-blue"></a>
+  <img alt="Plattformen" src="https://img.shields.io/badge/plattformen-NAS%20%C2%B7%20Web%20%C2%B7%20Android-555">
+  <a href="https://zerokool.ch/projekte/pictscher/"><img alt="Projektseite" src="https://img.shields.io/badge/zerokool.ch-projektseite-36D6FF"></a>
+</p>
+
+> **Status:** live und im Alltag in Gebrauch · Stufe 3 (KI). Aktuelle Version unter [Releases](https://github.com/blauersamtt/pictscher/releases/latest).
+
+*English:* Pictscher is a self-hosted photo system for your NAS: web interface, Android app with backup, **real folders and subfolders on disk**, face recognition and AI search, all running locally. No cloud. Setup guide and downloads on the [project page](https://zerokool.ch/en/projekte/pictscher/).
+
+<p align="center">
+  <img src="docs/bilder/pictscher-ordner.webp" width="62%" alt="Ordner links wie im Explorer, oben der Pfad">
+  <img src="docs/bilder/pictscher-anmelden.webp" width="34%" alt="Anmeldung in der Weboberfläche">
+</p>
 
 ## Was Pictscher anders macht
 
@@ -13,6 +27,14 @@ Pictscher ist ein selbst gehostetes Fotosystem für NAS und Heimserver: Weboberf
 - **Alles lokal.** Gesichter, Haustiere, Suche in Worten, Text in Bildern, Karte. Nichts geht in die Cloud.
 - **Läuft auch auf schwachen NAS.** Mindestens 2 Kerne und 4 GB RAM. Im Hintergrund rechnet Pictscher sanft mit Pausen, Videos wandelt die Grafikeinheit um (Intel QuickSync, AMD). Die KI kann auf einen stärkeren PC ausgelagert werden.
 - **Fernseher und Beamer.** Diashow mit Überblendung in 4K, Bedienung mit der Fernbedienung, Android-App auch auf Android TV.
+
+## Herunterladen
+
+| | |
+|---|---|
+| **Android-App** | [Pictscher-APK](https://zerokool.ch/pictscher.apk) oder aus dem [neuesten Release](https://github.com/blauersamtt/pictscher/releases/latest) |
+| **Server fürs NAS** | Docker-Images `ghcr.io/blauersamtt/pictscher` und `ghcr.io/blauersamtt/pictscher-ki`, Installation siehe unten |
+| **Alles an einem Ort** | [zerokool.ch/projekte/pictscher](https://zerokool.ch/projekte/pictscher/) mit Prüfsummen und Anleitung |
 
 ## Installieren
 
