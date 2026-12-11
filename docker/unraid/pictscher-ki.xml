@@ -19,7 +19,7 @@ Beim ersten Start lädt der Container die Modelle (rund 1 GB) in den Modell-Ordn
   <PostArgs/>
   <Config Name="Port" Target="3003" Default="3003" Mode="tcp" Description="Hier fragt Pictscher die KI an." Type="Port" Display="always" Required="true" Mask="false">3003</Config>
   <Config Name="Modelle" Target="/modelle" Default="/mnt/user/appdata/pictscher/ki-modelle" Mode="rw" Description="Hier speichert die KI ihre Modelle (rund 1 GB). Ordner vorher anlegen: chown -R 99:100 &lt;Ordner&gt;." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/pictscher/ki-modelle</Config>
-  <Config Name="Schlüssel" Target="PZ_KI_SCHLUESSEL" Default="" Mode="" Description="Optional: gemeinsames Geheimnis. Dann im Pictscher-Container dasselbe bei PZ_KI_SCHLUESSEL eintragen." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Schlüssel" Target="PZ_KI_SCHLUESSEL" Default="" Mode="" Description="Empfohlen: langes zufälliges Geheimnis (z. B. openssl rand -hex 24). Im Pictscher-Container dasselbe bei KI-Schlüssel eintragen. Leer = jeder im Netz kann die KI benutzen." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="Text in Bildern" Target="PZ_KI_OCR" Default="an|aus" Mode="" Description="aus = keine Texterkennung (spart Rechenzeit auf kleinen NAS)" Type="Variable" Display="advanced" Required="false" Mask="false">an</Config>
   <Config Name="Zeitzone" Target="TZ" Default="Europe/Zurich" Mode="" Description="Zeitzone" Type="Variable" Display="advanced" Required="false" Mask="false">Europe/Zurich</Config>
 </Container>

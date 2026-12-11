@@ -10,7 +10,7 @@ import { relEltern } from '../lib/pfad.js';
  * - Familie und eingebundene Ordner: Admins haben Stufe 3, alle anderen über Freigaben.
  * - Freigaben gelten für den Ordner und alles darunter; es zählt die höchste.
  * - Nur-lesen-Bibliotheken (z. B. read-only eingebunden) erlauben höchstens Stufe 1.
- * - Admins sehen private Bereiche anderer NICHT.
+ * - Admins sehen private Bereiche und Handy-Backups anderer NICHT (auch nicht im Papierkorb).
  */
 export type Stufe = 0 | 1 | 2 | 3;
 export const ANSEHEN = 1, HOCHLADEN = 2, BEARBEITEN = 3;
@@ -25,9 +25,12 @@ export async function ordnerLaden(id: string): Promise<OrdnerMitBib> {
   return { ...o, bib };
 }
 
+/** Bereiche, die Admins nicht automatisch sehen: private Bereiche und die Handy-Backups der anderen. */
+export const PRIVATE_ARTEN: readonly string[] = ['benutzer', 'backup'];
+
 function grundstufe(b: Benutzer, bib: Bibliothek): Stufe {
   if (bib.art === 'benutzer' && bib.besitzer_id === b.id) return 3;
-  if (b.ist_admin && bib.art !== 'benutzer') return 3;
+  if (b.ist_admin && !PRIVATE_ARTEN.includes(bib.art)) return 3;
   return 0;
 }
 
@@ -63,7 +66,7 @@ export async function ordnerMitRecht(b: Benutzer, id: string, noetig: Stufe): Pr
 export function sichtbarSql(b: Benutzer): RawBuilder<boolean> {
   return sql<boolean>`(
     (b.art = 'benutzer' and b.besitzer_id = ${b.id})
-    or (${b.ist_admin} and b.art <> 'benutzer')
+    or (${b.ist_admin} and b.art not in ('benutzer', 'backup'))
     or exists (select 1 from freigabe f join ordner fo on fo.id = f.ordner_id
       where f.benutzer_id = ${b.id} and fo.bibliothek_id = o.bibliothek_id
         and (fo.rel_pfad = '' or o.rel_pfad = fo.rel_pfad or starts_with(o.rel_pfad, fo.rel_pfad || '/')))

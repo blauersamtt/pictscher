@@ -179,6 +179,9 @@ export const fr: Record<string, string> = {
 	'z. B. Noah': 'p. ex. Noah',
 	'Zum Anmelden. Klein geschrieben, ohne Leerzeichen.': 'Pour te connecter. En minuscules, sans espaces.',
 	'Passwort wiederholen': 'Répéter le mot de passe',
+	'Einrichtungs-Code': 'Code de configuration',
+	'Du bist nicht im Heimnetz. Zum Schutz steht ein Code im Protokoll des Servers (Docker-Log), z. B. mit «docker logs pictscher».':
+		'Tu n’es pas sur ton réseau domestique. Par sécurité, un code figure dans le journal du serveur (log Docker), p. ex. avec « docker logs pictscher ».',
 	'Zurück': 'Retour',
 	'Erreichbarkeit': 'Accès',
 	'Pictscher ist nur in deinem Heimnetz und über ein VPN wie Tailscale erreichbar, nie offen im Internet. Diese Adressen braucht später die Handy-App.': "Pictscher n'est accessible que sur le réseau de ta maison et via un VPN comme Tailscale, jamais ouvertement sur Internet. L'app mobile aura besoin de ces adresses plus tard.",

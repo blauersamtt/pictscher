@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
@@ -15,6 +17,12 @@ import './routes/hilfen.js';
 
 const GIB = 1024 ** 3;
 
+/** Prüfsummen der Inline-Skripte der Startseite, damit die CSP genau diese erlaubt und sonst keine. */
+async function inlineSkriptHashes(datei: string): Promise<string[]> {
+  const html = await fs.readFile(datei, 'utf8').catch(() => '');
+  return [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => crypto.createHash('sha256').update(m[1]!).digest('base64'));
+}
+
 export async function appBauen() {
   const app = Fastify({
     logger: { level: config.logStufe },
@@ -23,7 +31,36 @@ export async function appBauen() {
   });
 
   await app.register(cookie);
-  await app.register(multipart, { limits: { fileSize: 64 * GIB, files: 5000, fields: 10000, fieldSize: 4096 } });
+  await app.register(multipart, { limits: { fileSize: config.maxDateiGb * GIB, files: 5000, fields: 10000, fieldSize: 4096 } });
+
+  // Sicherheits-Header für alle Antworten. Die CSP erlaubt nur eigene Skripte (plus die zwei kleinen
+  // Inline-Skripte der Startseite, per Prüfsumme) und für die Karte die Kacheln von OpenFreeMap.
+  const skriptHashes = config.webPfad ? await inlineSkriptHashes(path.join(config.webPfad, 'index.html')) : [];
+  const csp = [
+    "default-src 'self'",
+    `script-src 'self' ${skriptHashes.map((h) => `'sha256-${h}'`).join(' ')}`.trim(),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https://tiles.openfreemap.org",
+    "connect-src 'self' https://tiles.openfreemap.org",
+    "font-src 'self' data:",
+    "media-src 'self' blob:",
+    "worker-src 'self' blob:",
+    "child-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+  app.addHook('onSend', async (req, antwort, daten) => {
+    antwort.header('X-Content-Type-Options', 'nosniff');
+    antwort.header('X-Frame-Options', 'DENY');
+    antwort.header('Referrer-Policy', 'same-origin');
+    antwort.header('Cross-Origin-Opener-Policy', 'same-origin');
+    antwort.header('Permissions-Policy', 'camera=(), microphone=(), payment=(), usb=()');
+    antwort.header('Content-Security-Policy', csp);
+    if (req.protocol === 'https') antwort.header('Strict-Transport-Security', 'max-age=15552000');
+    return daten;
+  });
 
   app.decorateRequest('benutzer', null);
   app.addHook('onRequest', async (req) => {

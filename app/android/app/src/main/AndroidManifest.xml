@@ -18,6 +18,9 @@
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
         android:usesCleartextTraffic="true"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/keine_sicherung"
         android:requestLegacyExternalStorage="true">
         <activity
             android:name=".MainActivity"
