@@ -6,14 +6,14 @@ import { pipeline } from 'node:stream/promises';
 import { Transform, type Readable } from 'node:stream';
 import { sql } from 'kysely';
 import { config } from '../config.js';
-import { db, type Benutzer, type Bibliothek } from '../db/db.js';
+import { db, type Benutzer, type Bibliothek, type BibliothekArt } from '../db/db.js';
 import { einreihen } from '../jobs/warteschlange.js';
 import { konflikt, nichtGefunden, ungueltig, verboten } from '../lib/fehler.js';
 import { absolut, INTERN, nameGueltig, relEltern, relLiegtIn, relName, relVerbinden } from '../lib/pfad.js';
 import { artVon } from '../media/arten.js';
 import { videoLoeschen } from '../media/video.js';
 import { vorschauLoeschen } from '../media/vorschau.js';
-import { BEARBEITEN, HOCHLADEN, ordnerMitRecht, stufeFuer, type OrdnerMitBib } from './rechte.js';
+import { BEARBEITEN, HOCHLADEN, ordnerMitRecht, PRIVATE_ARTEN, stufeFuer, type OrdnerMitBib } from './rechte.js';
 import { dateiAbgleichen, ordnerSicherstellen } from './scanner.js';
 import { hauptordnerUmbenennen } from './bibliotheken.js';
 
@@ -230,13 +230,22 @@ export async function papierkorbListe(b: Benutzer) {
     .leftJoin('benutzer as u', 'u.id', 'p.geloescht_von')
     .select(['p.id', 'p.urspruenglicher_pfad', 'p.ist_ordner', 'p.anzahl_medien', 'p.geloescht_am', 'p.endgueltig_am', 'bib.name as bereich', 'u.anzeigename as von'])
     .orderBy('p.geloescht_am', 'desc');
-  return b.ist_admin ? q.execute() : q.where('p.geloescht_von', '=', b.id).execute();
+  // Eigene Einträge; Admins zusätzlich alles aus gemeinsamen Bereichen, aber nie aus privaten Bereichen oder Backups anderer
+  return q.where((w) => w.or([
+    w('p.geloescht_von', '=', b.id),
+    ...(b.ist_admin ? [w('bib.art', 'not in', [...PRIVATE_ARTEN] as BibliothekArt[])] : []),
+  ])).execute();
 }
 
+/** Ein Papierkorb-Eintrag, den diese Person sieht und an dessen Ursprungsort sie (noch) bearbeiten darf. */
 async function papierkorbEintrag(b: Benutzer, id: string) {
   const e = await db.selectFrom('papierkorb').selectAll().where('id', '=', id).executeTakeFirst();
-  if (!e || (!b.ist_admin && e.geloescht_von !== b.id)) throw nichtGefunden('Nicht im Papierkorb.');
+  if (!e) throw nichtGefunden('Nicht im Papierkorb.');
   const bib = await db.selectFrom('bibliothek').selectAll().where('id', '=', e.bibliothek_id).executeTakeFirstOrThrow();
+  const sichtbar = e.geloescht_von === b.id || (b.ist_admin && !PRIVATE_ARTEN.includes(bib.art));
+  if (!sichtbar) throw nichtGefunden('Nicht im Papierkorb.');
+  // Wurde die Freigabe inzwischen entzogen, darf man nichts mehr zurückholen oder endgültig löschen
+  if ((await stufeFuer(b, { bibliothek_id: bib.id, rel_pfad: relEltern(e.urspruenglicher_pfad) }, bib)) < BEARBEITEN) throw verboten();
   return { e, bib };
 }
 
@@ -254,9 +263,9 @@ export async function wiederherstellen(b: Benutzer, id: string): Promise<void> {
 }
 
 export async function endgueltigLoeschen(b: Benutzer | null, id: string): Promise<void> {
+  if (b) await papierkorbEintrag(b, id);
   const e = await db.selectFrom('papierkorb').selectAll().where('id', '=', id).executeTakeFirst();
   if (!e) return;
-  if (b && !b.ist_admin && e.geloescht_von !== b.id) throw nichtGefunden('Nicht im Papierkorb.');
   const bib = await db.selectFrom('bibliothek').selectAll().where('id', '=', e.bibliothek_id).executeTakeFirstOrThrow();
   await fs.rm(papierkorbOrdner(bib, e.id), { recursive: true, force: true });
   await db.deleteFrom('papierkorb').where('id', '=', e.id).execute();
@@ -308,6 +317,11 @@ export async function dateiAufnehmen(b: Benutzer, zielId: string, relUnterpfad: 
   const hash = crypto.createHash('sha1');
   try {
     await pipeline(daten, new Transform({ transform(teil, _enc, weiter) { hash.update(teil); weiter(null, teil); } }), createWriteStream(temp));
+    // Über der erlaubten Grösse schneidet der Upload ab: so eine halbe Datei nie ablegen
+    if ((daten as Readable & { truncated?: boolean }).truncated) {
+      await fs.rm(temp, { force: true });
+      return { status: 'uebersprungen', grund: `Die Datei ist grösser als ${config.maxDateiGb} GB.` };
+    }
     const abdruck = hash.digest();
     const doppelt = await duplikatSuchen(ziel.bib, zielRel, abdruck);
     if (doppelt) {

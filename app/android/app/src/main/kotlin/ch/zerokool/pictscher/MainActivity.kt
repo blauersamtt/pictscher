@@ -32,9 +32,13 @@ class MainActivity : FlutterActivity() {
                         bearbeiten(call.argument<String>("id") ?: "", call.argument<Boolean>("video") == true)
                     )
                     // Webseite im Browser öffnen (z. B. zerokool.ch)
+                    // Nur Webadressen: «intent:», «file:» oder «content:» könnten andere Apps oder Dateien öffnen
                     "link" -> result.success(try {
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(call.argument<String>("url"))))
-                        true
+                        val uri = android.net.Uri.parse(call.argument<String>("url") ?: "")
+                        if (uri.scheme == "https" || uri.scheme == "http") {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                            true
+                        } else false
                     } catch (e: Exception) { false })
                     else -> result.notImplemented()
                 }

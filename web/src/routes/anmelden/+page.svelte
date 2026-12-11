@@ -21,7 +21,15 @@
 			zustand.benutzer = r.benutzer;
 			await bereicheLaden();
 			const weiter = page.url.searchParams.get('weiter');
-			await goto(weiter?.startsWith('/') ? weiter : '/', { replaceState: true });
+			// Nur auf eigene Seiten weiterleiten: «//fremd.example» oder «/\fremd.example» wären fremde Adressen
+			let ziel = '/';
+			try {
+				const u = new URL(weiter ?? '/', location.origin);
+				if (u.origin === location.origin && weiter?.startsWith('/') && !/^\/[/\\]/.test(weiter)) ziel = u.pathname + u.search + u.hash;
+			} catch {
+				/* ungültig: zur Startseite */
+			}
+			await goto(ziel, { replaceState: true });
 		} catch (f) {
 			fehler = f instanceof Error ? f.message : String(f);
 		} finally {

@@ -21,11 +21,18 @@ export function videoPfad(id: string): string {
 const BREITE = "'if(gt(iw,ih),-2,min(1080,iw))'";
 const HOEHE = "'if(gt(iw,ih),min(1080,ih),-2)'";
 const TON = ['-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart'];
+/**
+ * Eingaben nur als Datei lesen: Eine hochgeladene «.mp4» könnte in Wahrheit eine Playlist sein, die ffmpeg
+ * sonst andere Dateien oder Adressen im Netz öffnen liesse. Gilt auch für ffprobe und die Standbilder.
+ */
+export const NUR_DATEIEN = ['-protocol_whitelist', 'file'];
+/** Ein hängender ffmpeg-Prozess wird nach dieser Zeit beendet. */
+const FFMPEG_ZEITLIMIT_MS = 4 * 3_600_000;
 
 /** Umwandlung auf dem Prozessor (libx264): geht immer, kostet aber viel Rechenzeit. */
 export function softwareArgumente(datei: string, ziel: string, kerne: number): string[] {
   return [
-    '-v', 'error', '-y', '-threads', String(kerne), '-i', datei,
+    '-v', 'error', '-y', '-threads', String(kerne), ...NUR_DATEIEN, '-i', datei,
     '-map', '0:v:0', '-map', '0:a:0?',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
     '-vf', `scale=${BREITE}:${HOEHE}`,
@@ -37,7 +44,7 @@ export function softwareArgumente(datei: string, ziel: string, kerne: number): s
 export function hardwareArgumente(datei: string, ziel: string, geraet: string): string[] {
   return [
     '-v', 'error', '-y',
-    '-hwaccel', 'vaapi', '-hwaccel_device', geraet, '-hwaccel_output_format', 'vaapi', '-i', datei,
+    '-hwaccel', 'vaapi', '-hwaccel_device', geraet, '-hwaccel_output_format', 'vaapi', ...NUR_DATEIEN, '-i', datei,
     '-map', '0:v:0', '-map', '0:a:0?',
     '-vf', `scale_vaapi=w=${BREITE}:h=${HOEHE}:format=nv12`,
     '-c:v', 'h264_vaapi', '-qp', '23',
@@ -94,9 +101,20 @@ function ffmpeg(argumente: string[]): Promise<void> {
     // Hintergrundarbeit: niedrigste Priorität, damit NAS, Web und andere Container flüssig bleiben
     if (p.pid) try { os.setPriority(p.pid, 19); } catch { /* nicht überall erlaubt */ }
     let fehlertext = '';
+    const wecker = setTimeout(() => {
+      fehlertext += ' (Zeitlimit überschritten)';
+      p.kill('SIGKILL');
+    }, FFMPEG_ZEITLIMIT_MS);
     p.stderr.on('data', (d) => (fehlertext = (fehlertext + d).slice(-2000)));
-    p.on('error', fehler);
-    p.on('close', (code) => (code === 0 ? ok() : fehler(new Error(`ffmpeg ${code}: ${fehlertext}`))));
+    p.on('error', (f) => {
+      clearTimeout(wecker);
+      fehler(f);
+    });
+    p.on('close', (code) => {
+      clearTimeout(wecker);
+      if (code === 0) ok();
+      else fehler(new Error(`ffmpeg ${code}: ${fehlertext}`));
+    });
   });
 }
 
