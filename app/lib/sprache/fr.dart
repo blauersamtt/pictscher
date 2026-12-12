@@ -357,4 +357,11 @@ const fr = <String, String>{
   'Beim Ersetzen kommt das Original in den Papierkorb des NAS und lässt sich dort 30 Tage lang zurückholen.': "En remplaçant, l’original va dans la corbeille du NAS et peut y être restauré pendant 30 jours.",
   'Das Bild liess sich nicht speichern. Das Original liegt im Papierkorb des NAS und lässt sich dort zurückholen.': "L’image n’a pas pu être enregistrée. L’original est dans la corbeille du NAS et peut y être restauré.",
   'Das Bild liess sich nicht speichern. Das Original liegt im Papierkorb des Handys.': "L’image n’a pas pu être enregistrée. L’original est dans la corbeille du téléphone.",
+  'Wo löschen?': "Supprimer où ?",
+  'Nur vom Handy': "Seulement du téléphone",
+  'Auf dem NAS bleibt es gesichert.': "Elle reste sauvegardée sur le NAS.",
+  'Nur vom NAS': "Seulement du NAS",
+  'Auf dem Handy bleibt es.': "Elle reste sur le téléphone.",
+  'Vom Handy und vom NAS': "Du téléphone et du NAS",
+  'Beides kommt in den Papierkorb und lässt sich 30 Tage lang zurückholen.': "Les deux vont à la corbeille et peuvent être restaurées pendant 30 jours.",
 };
