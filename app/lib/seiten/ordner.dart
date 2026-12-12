@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../darstellung.dart';
+import '../galerie/anordnung.dart';
 import '../galerie/eintrag.dart';
 import '../galerie/handy_alben.dart';
 import '../modelle.dart';
@@ -44,8 +45,8 @@ class _BereicheSeiteState extends State<BereicheSeite> {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     Widget ueberschrift(String text) => Padding(
-          padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
-          child: Text(text, style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3)),
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+          child: Text(text, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3)),
         );
     return Scaffold(
       appBar: AppBar(title: Text(tr('Ordner'))),
@@ -75,24 +76,16 @@ class _BereicheSeiteState extends State<BereicheSeite> {
                 else if (!s.hasData)
                   const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
                 else
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 240,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 1,
-                    ),
-                    itemCount: bereiche.length,
-                    itemBuilder: (context, k) {
-                      final b = bereiche[k];
-                      return BereichKachel(
-                        bereich: b,
-                        onTap: () => Navigator.push(
-                            context, MaterialPageRoute(builder: (_) => OrdnerSeite(id: b.ordnerId, name: b.anzeigename))),
-                      );
-                    },
+                  // Lange drücken und ziehen: eigene Reihenfolge, nur auf diesem Gerät
+                  AnordnungsRaster<Bereich>(
+                    name: 'bereiche',
+                    elemente: bereiche,
+                    schluessel: (b) => b.ordnerId,
+                    maxBreite: 170,
+                    abstand: 10,
+                    kachel: (context, b) => BereichKachel(bereich: b),
+                    onTap: (b) => Navigator.push(
+                        context, MaterialPageRoute(builder: (_) => OrdnerSeite(id: b.ordnerId, name: b.anzeigename))),
                   ),
                 const HandyAlbenAbschnitt(),
               ],
@@ -106,9 +99,9 @@ class _BereicheSeiteState extends State<BereicheSeite> {
 
 /// Grosse Kachel mit Titelbild für einen Bereich auf dem NAS (wie die Alben in Apple Fotos).
 class BereichKachel extends StatelessWidget {
-  const BereichKachel({super.key, required this.bereich, required this.onTap});
+  const BereichKachel({super.key, required this.bereich, this.onTap});
   final Bereich bereich;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   static const _art = {
     'eigen': (Icons.person_rounded, Color(0xFF3D7BFF)),
@@ -132,16 +125,17 @@ class BereichKachel extends StatelessWidget {
       _ => b.von == null ? tr('Mit dir geteilt') : tr('Von {name} geteilt', {'name': b.von}),
     };
     return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(18),
       child: Material(
         color: farbe.withValues(alpha: 0.18),
         child: InkWell(
           onTap: onTap,
+          canRequestFocus: onTap != null,
           child: Stack(fit: StackFit.expand, children: [
             if (b.titel != null)
               ServerBild(id: b.titel!)
             else
-              Center(child: Icon(symbol, size: 56, color: farbe.withValues(alpha: 0.7))),
+              Center(child: Icon(symbol, size: 40, color: farbe.withValues(alpha: 0.7))),
             // Verlauf unten, damit die Schrift auf jedem Foto lesbar bleibt
             const DecoratedBox(
               decoration: BoxDecoration(
@@ -154,28 +148,28 @@ class BereichKachel extends StatelessWidget {
               ),
             ),
             Positioned(
-              left: 10,
-              top: 10,
+              left: 8,
+              top: 8,
               child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(color: farbe, borderRadius: BorderRadius.circular(10)),
-                child: Icon(symbol, size: 16, color: Colors.white),
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(color: farbe, borderRadius: BorderRadius.circular(8)),
+                child: Icon(symbol, size: 14, color: Colors.white),
               ),
             ),
             Positioned(
-              left: 12,
-              right: 12,
-              bottom: 10,
+              left: 10,
+              right: 10,
+              bottom: 8,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(b.anzeigename,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                    style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
                 Text(
                   b.anzahl > 0 ? '${b.anzahl == 1 ? tr('1 Datei') : tr('{n} Dateien', {'n': b.anzahl})} · $untertitel' : untertitel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Color(0xDDFFFFFF), fontSize: 12),
+                  style: const TextStyle(color: Color(0xDDFFFFFF), fontSize: 11),
                 ),
               ]),
             ),
@@ -327,9 +321,10 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
     _laden();
   }
 
-  void _oeffnen(Medium m) {
+  void _oeffnen(Medium m, BuildContext kachel) {
     final medien = _inhalt!.medien;
-    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
+    Navigator.of(context, rootNavigator: true).push(TrichterRoute(
+      kachel: kachel,
       builder: (_) => Betrachter(eintraege: medien.map(Eintrag.vonNas).toList(), start: medien.indexOf(m)),
     ));
   }
@@ -444,7 +439,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
                                 gewaehlt: _waehlen ? _auswahl.contains(m.id) : null,
                                 onTap: () => _waehlen
                                     ? setState(() => _auswahl.contains(m.id) ? _auswahl.remove(m.id) : _auswahl.add(m.id))
-                                    : _oeffnen(m),
+                                    : _oeffnen(m, context),
                                 onLongPress: () => setState(() => _auswahl.add(m.id)),
                               );
                             },

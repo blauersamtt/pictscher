@@ -148,7 +148,15 @@ export interface EinstellungTabelle {
   wert: ColumnType<unknown, string, string>;
 }
 
+/** Inhalte, die jemand je ins Handy-Backup gelegt hat (auch wenn sie inzwischen verschoben oder gelöscht sind). */
+export interface BackupAbdruckTabelle {
+  benutzer_id: string;
+  fingerabdruck: Buffer;
+  erstellt_am: Generated<Date>;
+}
+
 export interface DB {
+  backup_abdruck: BackupAbdruckTabelle;
   benutzer: BenutzerTabelle;
   sitzung: SitzungTabelle;
   bibliothek: BibliothekTabelle;

@@ -5,6 +5,8 @@
 	import Betrachter from './Betrachter.svelte';
 	import { anzahl, monat, monatVon } from './format';
 	import Fotoraster from './Fotoraster.svelte';
+	import GroessenRegler from './GroessenRegler.svelte';
+	import { kachelRad, kachelStil } from './kachelgroesse.svelte';
 	import type { MediumKurz } from './typen';
 	import { t } from './sprache.svelte';
 	import { fehlerMelden, zustand } from './zustand.svelte';
@@ -77,12 +79,13 @@
 	});
 </script>
 
-<main>
+<main use:kachelRad style:--kachel={kachelStil()}>
 	<header>
 		<h1>{favoriten ? t('Favoriten') : t('Zeitleiste')}</h1>
 		<p class="leise">{medien.length ? anzahl(medien.length, 'Foto', 'Fotos') + (mehr ? '+' : '') : ''}</p>
 		{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title={t('Diashow')}><Symbol name="diashow" groesse={18} /><span class="text">{t('Diashow')}</span></button>{/if}
 	</header>
+	{#if medien.length}<div class="regler"><GroessenRegler /></div>{/if}
 
 	{#each gruppen as g (g.schluessel)}
 		<section>
@@ -118,6 +121,9 @@
 	}
 	section {
 		margin-bottom: 28px;
+	}
+	.regler {
+		margin-bottom: 4px;
 	}
 	section h2 {
 		position: sticky;

@@ -162,11 +162,28 @@
 	}
 </script>
 
+{#snippet eintrag(href: string, symbol: SymbolName, text: string, aktiv = pfad === href)}
+	<a {href} class:aktiv aria-current={aktiv ? 'page' : undefined} onclick={() => (offen = false)}><Symbol name={symbol} groesse={18} /><span class="name">{text}</span></a>
+{/snippet}
+
 <nav class="leiste" class:offen>
 	<a class="logo" href="/" onclick={() => (offen = false)}>
 		<img src="/mark.svg" alt="" width="28" height="28" />
 		<span>pictscher</span>
 	</a>
+
+	<form class="suche" onsubmit={suchen} role="search">
+		<Symbol name="suchen" groesse={16} />
+		<input type="search" placeholder={t('Suchen, z. B. Hund am Strand')} bind:value={suchtext} aria-label={t('Fotos durchsuchen')} />
+	</form>
+
+	<div class="gruppe">
+		<span class="ueber">{t('Fotos')}</span>
+		{@render eintrag('/', 'zeitleiste', t('Zeitleiste'), pfad === '/' || pfad === '/zeitleiste')}
+		{@render eintrag('/favoriten', 'stern', t('Favoriten'))}
+		{@render eintrag('/leute', 'person', t('Personen'), pfad.startsWith('/leute'))}
+		{@render eintrag('/orte', 'ort', t('Orte'))}
+	</div>
 
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div class="gruppe" oncontextmenu={(e) => menueZeigen(e, [{ text: t('Neuer Hauptordner …'), symbol: 'plus', aktion: hauptordnerNeu }])}>
@@ -205,23 +222,19 @@
 		{/if}
 	</div>
 
-	<form class="suche" onsubmit={suchen} role="search">
-		<Symbol name="suchen" groesse={16} />
-		<input type="search" placeholder={t('Suchen, z. B. Hund am Strand')} bind:value={suchtext} aria-label={t('Fotos durchsuchen')} />
-	</form>
-
 	<div class="gruppe">
-		<span class="ueber">{t('Fotos')}</span>
-		<a href="/zeitleiste" class:aktiv={pfad === '/zeitleiste'} onclick={() => (offen = false)}><Symbol name="zeitleiste" groesse={18} /><span class="name">{t('Zeitleiste')}</span></a>
-		<a href="/favoriten" class:aktiv={pfad === '/favoriten'} onclick={() => (offen = false)}><Symbol name="stern" groesse={18} /><span class="name">{t('Favoriten')}</span></a>
-		<a href="/leute" class:aktiv={pfad.startsWith('/leute')} onclick={() => (offen = false)}><Symbol name="person" groesse={18} /><span class="name">{t('Personen')}</span></a>
-		<a href="/orte" class:aktiv={pfad === '/orte'} onclick={() => (offen = false)}><Symbol name="ort" groesse={18} /><span class="name">{t('Orte')}</span></a>
-		<a href="/duplikate" class:aktiv={pfad === '/duplikate'} onclick={() => (offen = false)}><Symbol name="duplikat" groesse={18} /><span class="name">{t('Duplikate')}</span></a>
-		<a href="/papierkorb" class:aktiv={pfad === '/papierkorb'} onclick={() => (offen = false)}><Symbol name="papierkorb" groesse={18} /><span class="name">{t('Papierkorb')}</span></a>
+		<span class="ueber">{t('Werkzeuge')}</span>
+		{@render eintrag('/duplikate', 'duplikat', t('Duplikate'))}
+		{@render eintrag('/papierkorb', 'papierkorb', t('Papierkorb'))}
 	</div>
 
 	<div class="unten">
-		<a href="/einstellungen" class:aktiv={pfad.startsWith('/einstellungen')} onclick={() => (offen = false)}><Symbol name="einstellungen" groesse={18} /><span class="name">{t('Einstellungen')}</span></a>
+		<div class="gruppe">
+			<span class="ueber">{t('Verwaltung')}</span>
+			{@render eintrag('/statistik', 'statistik', t('Statistik'))}
+			{#if zustand.benutzer?.istAdmin}{@render eintrag('/system', 'system', t('Systemzustand'))}{/if}
+			{@render eintrag('/einstellungen', 'einstellungen', t('Einstellungen'), pfad.startsWith('/einstellungen'))}
+		</div>
 		<div class="person">
 			<span class="kreis">{zustand.benutzer?.anzeigename.slice(0, 1).toUpperCase()}</span>
 			<span class="name">{zustand.benutzer?.anzeigename}</span>
@@ -302,7 +315,7 @@
 		flex: none;
 		display: flex;
 		flex-direction: column;
-		gap: 22px;
+		gap: 20px;
 		padding: 18px 12px;
 		border-right: 1px solid var(--pz-linie);
 		background: var(--pz-bg);
@@ -380,7 +393,7 @@
 	}
 	.ueber {
 		padding: 0 10px 6px;
-		font: 500 11px var(--pz-mono);
+		font: 500 12px var(--pz-mono);
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
 		color: var(--pz-text-leise);
@@ -410,7 +423,7 @@
 		white-space: nowrap;
 	}
 	.marke {
-		font: 500 10px var(--pz-mono);
+		font: 500 12px var(--pz-mono);
 		color: var(--pz-text-leise);
 	}
 	.unten {
