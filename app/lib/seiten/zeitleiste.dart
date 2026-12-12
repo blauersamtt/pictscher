@@ -222,6 +222,7 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
   void _oeffnen(Eintrag e, BuildContext kachel) {
     Navigator.of(context, rootNavigator: true).push(TrichterRoute(
       kachel: kachel,
+      eintrag: e,
       builder: (_) => Betrachter(
         eintraege: _eintraege,
         start: _eintraege.indexOf(e),
@@ -315,11 +316,14 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
                       itemCount: g.value.length,
                       itemBuilder: (context, i) {
                         final e = g.value[i];
-                        return FotoKachel(
+                        // Builder: sein context ist die Kachel selbst, von dort startet die Öffnungs-Animation
+                        return Builder(
                           key: ValueKey(e.schluessel),
-                          eintrag: e,
-                          zeigeOrt: _handy,
-                          onTap: () => _oeffnen(e, context),
+                          builder: (kachel) => FotoKachel(
+                            eintrag: e,
+                            zeigeOrt: _handy,
+                            onTap: () => _oeffnen(e, kachel),
+                          ),
                         );
                       },
                     ),
