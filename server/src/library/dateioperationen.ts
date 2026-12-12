@@ -279,7 +279,7 @@ export async function papierkorbAufraeumen(): Promise<number> {
 
 // ───────────────────────────── Hochladen ─────────────────────────────
 
-export type HochladeErgebnis = { status: 'neu'; id: string; name: string } | { status: 'duplikat'; id: string } | { status: 'uebersprungen'; grund: string };
+export type HochladeErgebnis = { status: 'neu'; id: string; name: string } | { status: 'duplikat'; id: string | null } | { status: 'uebersprungen'; grund: string };
 
 /**
  * Liegt derselbe Inhalt schon im selben Bereich? Bewusst nicht in der ganzen Bibliothek:
@@ -287,6 +287,17 @@ export type HochladeErgebnis = { status: 'neu'; id: string; name: string } | { s
  * (z. B. einem alten Fotoarchiv oder dem privaten Bereich einer anderen Person).
  * Im Backup zählt nur der eigene Unterordner `Backup/<Name>`.
  */
+/** Merkt sich, dass diese Person diesen Inhalt gesichert hat. */
+async function backupMerken(benutzerId: string, abdruck: Buffer) {
+  await db.insertInto('backup_abdruck').values({ benutzer_id: benutzerId, fingerabdruck: abdruck })
+    .onConflict((oc) => oc.doNothing()).execute();
+}
+
+async function schonGesichert(benutzerId: string, abdruck: Buffer) {
+  return !!(await db.selectFrom('backup_abdruck').select('benutzer_id')
+    .where('benutzer_id', '=', benutzerId).where('fingerabdruck', '=', abdruck).executeTakeFirst());
+}
+
 async function duplikatSuchen(bib: Bibliothek, zielRel: string, abdruck: Buffer) {
   let q = db.selectFrom('medium as m').innerJoin('ordner as o', 'o.id', 'm.ordner_id').select('m.id')
     .where('m.fingerabdruck', '=', abdruck).where('m.vermisst_seit', 'is', null).where('m.bibliothek_id', '=', bib.id);
@@ -323,10 +334,17 @@ export async function dateiAufnehmen(b: Benutzer, zielId: string, relUnterpfad: 
       return { status: 'uebersprungen', grund: `Die Datei ist grösser als ${config.maxDateiGb} GB.` };
     }
     const abdruck = hash.digest();
+    const imBackup = ziel.bib.art === 'backup';
     const doppelt = await duplikatSuchen(ziel.bib, zielRel, abdruck);
     if (doppelt) {
       await fs.rm(temp, { force: true });
+      if (imBackup) await backupMerken(b.id, abdruck);
       return { status: 'duplikat', id: doppelt.id };
+    }
+    // Schon einmal gesichert, inzwischen aber auf dem NAS verschoben oder gelöscht: nicht nochmals ablegen
+    if (imBackup && (await schonGesichert(b.id, abdruck))) {
+      await fs.rm(temp, { force: true });
+      return { status: 'duplikat', id: null };
     }
     const zielAbs = absolut(ziel.bib.pfad, zielRel);
     await fs.mkdir(zielAbs, { recursive: true });
@@ -335,6 +353,7 @@ export async function dateiAufnehmen(b: Benutzer, zielId: string, relUnterpfad: 
     const ordnerId = await ordnerSicherstellen(ziel.bib, zielRel);
     const stat = await fs.stat(path.join(zielAbs, freier));
     const id = await dateiAbgleichen(ziel.bib, ordnerId, zielRel, freier, stat);
+    if (imBackup) await backupMerken(b.id, abdruck);
     return { status: 'neu', id: id!, name: freier };
   } catch (fehler) {
     await fs.rm(temp, { force: true });

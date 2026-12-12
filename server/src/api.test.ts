@@ -407,6 +407,24 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     expect((await senden('/backup/pruefen', { ids: [] })).daten.fehlen).toEqual([]);
   });
 
+  it('sichert nichts nochmals, was im Backup verschoben oder gelöscht wurde', async () => {
+    const ziel = (await senden('/backup/ziel', {}, mia)).daten.ordnerId;
+    const a = (await hochladen(ziel, [{ name: 'a.jpg', inhalt: bild(91) }], mia)).daten.ergebnisse[0];
+    const b = (await hochladen(ziel, [{ name: 'b.jpg', inhalt: bild(92) }], mia)).daten.ergebnisse[0];
+    expect([a.status, b.status]).toEqual(['neu', 'neu']);
+    // a wird gelöscht, b in den eigenen Bereich verschoben
+    expect((await senden('/medien/loeschen', { ids: [a.id] }, mia)).status).toBe(200);
+    const eigen = (await holen('/bereiche', mia)).daten.bereiche.find((x: any) => x.art === 'eigen');
+    expect(eigen).toBeTruthy();
+    expect((await senden('/medien/verschieben', { ids: [b.id], zielId: eigen.ordnerId }, mia)).status).toBe(200);
+    // Das Handy schickt beide nochmals (z. B. mit neuer Kennung): nichts kommt doppelt ins Backup
+    const nochmal = (await hochladen(ziel, [{ name: 'a.jpg', inhalt: bild(91) }, { name: 'b.jpg', inhalt: bild(92) }], mia)).daten.ergebnisse;
+    expect(nochmal.map((r: any) => r.status)).toEqual(['duplikat', 'duplikat']);
+    // Andere Personen haben ihr eigenes Gedächtnis
+    const adminZiel = (await senden('/backup/ziel', {})).daten.ordnerId;
+    expect((await hochladen(adminZiel, [{ name: 'a.jpg', inhalt: bild(91) }])).daten.ergebnisse[0].status).toBe('neu');
+  });
+
   it('meldet den KI-Stand und lässt nur Admins die KI umstellen', async () => {
     const stand = (await holen('/ki/stand')).daten;
     expect(stand.eingerichtet).toBe(false); // im Test gibt es keinen KI-Dienst
@@ -429,5 +447,62 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     expect((await anfrage('PUT', '/arbeitstempo', admin, { tempo: 'voll' })).daten.tempo).toBe('voll');
     expect((await anfrage('GET', '/arbeitstempo', admin)).daten.tempo).toBe('voll');
     await anfrage('PUT', '/arbeitstempo', admin, { tempo: 'sanft' });
+  });
+
+  it('zählt in der Statistik nur, was man sehen darf, auch als Admin kein fremdes Backup', async () => {
+    expect((await app.inject({ url: '/api/statistik' })).statusCode).toBe(401);
+    const vorher = (await holen('/statistik')).daten;
+    const miaVorher = (await holen('/statistik', mia)).daten;
+    // Gleich viele wie in der Zeitleiste: dieselbe Sichtbarkeit
+    expect(vorher.fotos + vorher.videos).toBe((await holen('/zeitleiste?anzahl=1000')).daten.medien.length);
+    expect(miaVorher.fotos + miaVorher.videos).toBe((await holen('/zeitleiste?anzahl=1000', mia)).daten.medien.length);
+    expect(vorher.bereiche.find((x: any) => x.art === 'eigen')).toMatchObject({ name: 'Meine Fotos' });
+    expect(vorher.neu).toHaveLength(12);
+
+    // Mia sichert ein neues Foto: bei ihr zählt es, beim Admin ändert sich nichts
+    const miaZiel = (await senden('/backup/ziel', {}, mia)).daten.ordnerId;
+    const neu = bild(201);
+    expect((await hochladen(miaZiel, [{ name: 'nur-mia.jpg', inhalt: neu }], mia)).daten.ergebnisse[0].status).toBe('neu');
+    const nachher = (await holen('/statistik')).daten;
+    const miaNachher = (await holen('/statistik', mia)).daten;
+    expect(nachher.fotos).toBe(vorher.fotos);
+    expect(nachher.bytes).toBe(vorher.bytes);
+    expect(nachher.backup).toEqual(vorher.backup);
+    expect(nachher.bereiche).toEqual(vorher.bereiche);
+    expect(miaNachher.fotos).toBe(miaVorher.fotos + 1);
+    expect(miaNachher.backup.anzahl).toBe(miaVorher.backup.anzahl + 1);
+    expect(miaNachher.backup.bytes).toBe(miaVorher.backup.bytes + neu.length);
+
+    // In der Datenbank liegt mehr, als der Admin zählt (Mias Backup und privater Bereich)
+    const { db } = await import('./db/db.js');
+    const alle = await db.selectFrom('medium').select(db.fn.countAll<number>().as('n')).where('vermisst_seit', 'is', null).executeTakeFirstOrThrow();
+    expect(Number(alle.n)).toBeGreaterThan(nachher.fotos + nachher.videos);
+  });
+
+  it('zeigt den Systemzustand nur Admins', async () => {
+    expect((await app.inject({ url: '/api/system/zustand' })).statusCode).toBe(401);
+    expect((await holen('/system/zustand', mia)).status).toBe(403);
+    const r = await holen('/system/zustand');
+    expect(r.status).toBe(200);
+    expect(r.daten).toMatchObject({
+      version: expect.any(String),
+      gestartetAm: expect.any(String),
+      datenbank: { erreichbar: true },
+      ki: { eingerichtet: false, erreichbar: false },
+      ffmpeg: { vorhanden: expect.any(Boolean) },
+    });
+    expect(r.daten.laufzeitSekunden).toBeGreaterThanOrEqual(0);
+    expect(r.daten.datenbank.bytes).toBeGreaterThan(0);
+    expect(r.daten.speicher.map((s: any) => s.was)).toEqual(['bibliothek', 'daten']);
+    expect(r.daten.speicher[0].gesamt).toBeGreaterThan(0);
+    expect(r.daten.speicher[0].frei).toBeGreaterThanOrEqual(0);
+    for (const art of ['vorschau', 'video', 'ki', 'abgleich']) expect(r.daten.arbeit[art]).toEqual({ offen: expect.any(Number), fehler: expect.any(Number) });
+    expect(Array.isArray(r.daten.fehler)).toBe(true);
+  });
+
+  it('kürzt Pfade aus Fehlermeldungen', async () => {
+    const { fehlerKuerzen } = await import('./routes/zustand.js');
+    expect(fehlerKuerzen("ENOENT: no such file or directory, open '/bibliothek/Benutzer/Mia/Ferien 2026/a.jpg'")).toBe('ENOENT: no such file or directory, open …');
+    expect(fehlerKuerzen('ffmpeg: C:\\Fotos\\geheim.mov kaputt\nzweite Zeile')).toBe('ffmpeg: … kaputt');
   });
 });

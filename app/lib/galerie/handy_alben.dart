@@ -4,11 +4,14 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../api.dart';
 import '../seiten/betrachter.dart';
 import '../darstellung.dart';
 import '../speicher.dart';
+
 import '../sprache.dart';
 import '../ui.dart';
+import 'anordnung.dart';
 import 'eintrag.dart';
 import 'handy.dart';
 
@@ -43,15 +46,56 @@ class _HandyAlbenAbschnittState extends State<HandyAlbenAbschnitt> {
     });
   }
 
+  /// Neues Album: Namen geben, Fotos auswählen, Android verschiebt sie in den neuen Ordner.
+  /// Die Fotos behalten dabei ihre Kennung: Das Backup lädt sie nicht nochmals hoch.
+  Future<void> _albumAnlegen() async {
+    final name = (await nameAbfragen(context, titel: tr('Neues Album'), knopf: tr('Weiter')))?.trim();
+    if (name == null || name.isEmpty || !mounted) return;
+    final sauber = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    final fotos = await Navigator.push<List<AssetEntity>>(
+        context, MaterialPageRoute(builder: (_) => HandyAuswahlSeite(titel: sauber)));
+    if (fotos == null || fotos.isEmpty || !mounted) return;
+    await versuchen(context, () async {
+      final ok = await PhotoManager.editor.android.moveAssetsToPath(entities: fotos, targetPath: 'Pictures/$sauber');
+      if (!ok) throw ApiFehler(tr('Android hat das Verschieben nicht erlaubt.'));
+    });
+    await _laden();
+  }
+
+  /// Album löschen heisst: alle seine Fotos in den Papierkorb des Handys (30 Tage zurückholbar).
+  Future<void> _albumLoeschen(({AssetPathEntity album, int anzahl}) a) async {
+    final ja = await bestaetigen(context,
+        titel: tr('Album «{name}» löschen?', {'name': albumName(a.album)}),
+        text: tr('Die {n} Fotos und Videos darin kommen in den Papierkorb des Handys. Was schon auf dem NAS gesichert ist, bleibt dort.',
+            {'n': a.anzahl}),
+        knopf: tr('Löschen'));
+    if (!ja || !mounted) return;
+    await versuchen(context, () async {
+      final alle = await a.album.getAssetListRange(start: 0, end: a.anzahl);
+      await handyLoeschen(alle);
+    });
+    await _laden();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final alben = _alben;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(4, 28, 4, 12),
-        child: Text(tr('Auf diesem Handy'),
-            style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3)),
+        padding: const EdgeInsets.fromLTRB(4, 24, 0, 6),
+        child: Row(children: [
+          Expanded(
+            child: Text(tr('Auf diesem Handy'),
+                style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3)),
+          ),
+          if (_recht)
+            IconButton(
+              tooltip: tr('Neues Album'),
+              icon: const Icon(Icons.create_new_folder_outlined),
+              onPressed: _albumAnlegen,
+            ),
+        ]),
       ),
       if (!_recht)
         Card(
@@ -70,49 +114,41 @@ class _HandyAlbenAbschnittState extends State<HandyAlbenAbschnitt> {
           child: Text(tr('Keine Fotos auf diesem Gerät.'), style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
         )
       else
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 150,
-            mainAxisSpacing: 14,
-            crossAxisSpacing: 12,
-            childAspectRatio: 0.74,
-          ),
-          itemCount: alben.length,
-          itemBuilder: (context, k) {
-            final a = alben[k];
-            return InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HandyAlbumSeite(album: a.album))),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                AspectRatio(aspectRatio: 1, child: _AlbumBild(album: a.album)),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
-                  child: Text(albumName(a.album),
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Text('${a.anzahl}', style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-                ),
-              ]),
-            );
-          },
+        // Lange drücken und ziehen: eigene Reihenfolge. Beim Anordnen lässt sich ein Album auch löschen.
+        AnordnungsRaster<({AssetPathEntity album, int anzahl})>(
+          name: 'handyalben',
+          elemente: alben,
+          schluessel: (a) => a.album.id,
+          maxBreite: 150,
+          seitenverhaeltnis: 0.74,
+          entfernen: _albumLoeschen,
+          onTap: (a) => Navigator.push(context, MaterialPageRoute(builder: (_) => HandyAlbumSeite(album: a.album))),
+          kachel: (context, a) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            AspectRatio(aspectRatio: 1, child: AlbumBild(album: a.album)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
+              child: Text(albumName(a.album),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text('${a.anzahl}', style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+            ),
+          ]),
         ),
     ]);
   }
 }
 
-class _AlbumBild extends StatefulWidget {
-  const _AlbumBild({required this.album});
+class AlbumBild extends StatefulWidget {
+  const AlbumBild({super.key, required this.album});
   final AssetPathEntity album;
 
   @override
-  State<_AlbumBild> createState() => _AlbumBildState();
+  State<AlbumBild> createState() => _AlbumBildState();
 }
 
-class _AlbumBildState extends State<_AlbumBild> {
+class _AlbumBildState extends State<AlbumBild> {
   AssetEntity? _erstes;
 
   @override
@@ -215,7 +251,8 @@ class _HandyAlbumSeiteState extends State<HandyAlbumSeite> {
                 key: ValueKey(e.schluessel),
                 eintrag: e,
                 zeigeOrt: true,
-                onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
+                onTap: () => Navigator.of(context, rootNavigator: true).push(TrichterRoute(
+                  kachel: context,
                   builder: (_) => Betrachter(
                     eintraege: _eintraege,
                     start: _eintraege.indexOf(e),
@@ -232,6 +269,104 @@ class _HandyAlbumSeiteState extends State<HandyAlbumSeite> {
             child: Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
           ),
       ]),
+    );
+  }
+}
+
+/// Fotos vom Handy auswählen (für ein neues Album). Gibt die Auswahl zurück.
+class HandyAuswahlSeite extends StatefulWidget {
+  const HandyAuswahlSeite({super.key, required this.titel});
+  final String titel;
+
+  @override
+  State<HandyAuswahlSeite> createState() => _HandyAuswahlSeiteState();
+}
+
+class _HandyAuswahlSeiteState extends State<HandyAuswahlSeite> {
+  final List<AssetEntity> _fotos = [];
+  final Set<String> _wahl = {};
+  final _seite = handySeiten();
+  final _scroll = ScrollController();
+  bool _laedt = false, _fertig = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      if (_scroll.position.extentAfter < 1500) _weiter();
+    });
+    _weiter();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _weiter() async {
+    if (_laedt || _fertig) return;
+    _laedt = true;
+    try {
+      final teil = await _seite();
+      if (!mounted) return;
+      setState(() {
+        if (teil.isEmpty) _fertig = true;
+        _fotos.addAll(teil);
+      });
+    } finally {
+      _laedt = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_wahl.isEmpty ? tr('Fotos für «{name}» wählen', {'name': widget.titel}) : tr('{n} ausgewählt', {'n': _wahl.length})),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton(
+              onPressed: _wahl.isEmpty ? null : () => Navigator.pop(context, _fotos.where((f) => _wahl.contains(f.id)).toList()),
+              child: Text(tr('Verschieben')),
+            ),
+          ),
+        ],
+      ),
+      body: GridView.builder(
+        controller: _scroll,
+        padding: const EdgeInsets.all(3),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: math.max(rasterSpalten.value, MediaQuery.sizeOf(context).width ~/ 200),
+            mainAxisSpacing: 3,
+            crossAxisSpacing: 3),
+        itemCount: _fotos.length,
+        itemBuilder: (context, i) {
+          final f = _fotos[i];
+          final gewaehlt = _wahl.contains(f.id);
+          return InkWell(
+            onTap: () => setState(() => gewaehlt ? _wahl.remove(f.id) : _wahl.add(f.id)),
+            child: Stack(fit: StackFit.expand, children: [
+              AnimatedPadding(
+                duration: const Duration(milliseconds: 120),
+                padding: EdgeInsets.all(gewaehlt ? 8 : 0),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(gewaehlt ? 8 : 0),
+                  child: EintragBild(eintrag: Eintrag(lokal: f)),
+                ),
+              ),
+              Positioned(
+                top: 4,
+                right: 4,
+                child: Icon(gewaehlt ? Icons.check_circle : Icons.circle_outlined,
+                    color: gewaehlt ? t.colorScheme.primary : Colors.white, semanticLabel: gewaehlt ? tr('Ausgewählt') : null),
+              ),
+            ]),
+          );
+        },
+      ),
     );
   }
 }
