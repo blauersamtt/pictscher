@@ -1,4 +1,4 @@
-// Backup-Einstellungen: ein/aus, Alben und Ziele, Regeln für WLAN und mobile Daten, Speicher freigeben.
+// Backup: ein/aus, Alben und Ziele. Unter «Mehr» liegen «Wann sichern» und «Platz freigeben».
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -94,6 +94,11 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
   }
 
   Future<void> _speichern() async {
+    // «Wann sichern» wird unter «Mehr» eingestellt: diese Regeln frisch übernehmen
+    final frisch = _speicher.backup;
+    _e!
+      ..fotos = frisch.fotos
+      ..videos = frisch.videos;
     await _speicher.backupSpeichern(_e!);
     setState(() {});
   }
@@ -212,99 +217,6 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
     return w.nachMonat ? tr('{ziel} › Jahr › Monat', {'ziel': basis}) : basis;
   }
 
-  /// Platz freigeben: entfernt vom Handy nur, was nachweislich auf dem NAS liegt.
-  /// Jede Datei wird geprüft (gleicher Fingerabdruck wie auf dem Server), nicht nur das Backup-Gedächtnis.
-  Future<void> _speicherFreigeben() async {
-    final api = apiVon(context);
-    final stand = ValueNotifier<String>(tr('Suche gesicherte Fotos …'));
-    var abbrechen = false;
-    unawaited(showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (c) => AlertDialog(
-        title: Text(tr('Platz freigeben')),
-        content: Row(children: [
-          const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
-          const SizedBox(width: 16),
-          Expanded(child: ValueListenableBuilder(valueListenable: stand, builder: (_, s, _) => Text(s))),
-        ]),
-        actions: [
-          TextButton(
-              onPressed: () {
-                abbrechen = true;
-                Navigator.pop(c);
-              },
-              child: Text(tr('Abbrechen'))),
-        ],
-      ),
-    ));
-    final sicher = <AssetEntity>[];
-    var bytes = 0;
-    String? fehler;
-    try {
-      if (api.basis == null && await api.verbindungFinden() == null) {
-        throw ApiFehler(tr('Das NAS ist gerade nicht erreichbar. Platz freigeben geht nur, wenn Pictscher nachsehen kann.'));
-      }
-      final kandidaten = <AssetEntity>[];
-      for (final id in await Speicher.gesichertLesen()) {
-        final a = await AssetEntity.fromId(id);
-        if (a != null) kandidaten.add(a);
-      }
-      // In Paketen: Fingerabdruck berechnen, dann den Server fragen
-      for (var i = 0; i < kandidaten.length && !abbrechen; i += 100) {
-        final paket = <String, ({AssetEntity a, int bytes})>{};
-        for (final a in kandidaten.skip(i).take(100)) {
-          if (abbrechen) break;
-          stand.value = tr('Prüfe {i} von {n} …', {'i': math.min(kandidaten.length, i + paket.length + 1), 'n': kandidaten.length});
-          final d = await handyAbdruck(a);
-          if (d != null) paket[d.abdruck] = (a: a, bytes: d.bytes);
-        }
-        if (paket.isEmpty || abbrechen) continue;
-        final vorhanden = await api.abdrueckePruefen(paket.keys.toList());
-        for (final abdruck in vorhanden.keys) {
-          final p = paket[abdruck];
-          if (p == null) continue;
-          sicher.add(p.a);
-          bytes += p.bytes;
-        }
-      }
-    } on ApiFehler catch (f) {
-      fehler = f.meldung;
-    } catch (f) {
-      fehler = tr('Das Prüfen hat nicht geklappt: {fehler}', {'fehler': f});
-    }
-    if (!mounted) return;
-    if (abbrechen) return;
-    Navigator.of(context, rootNavigator: true).pop();
-    if (fehler != null) {
-      melden(context, fehler);
-      return;
-    }
-    if (sicher.isEmpty) {
-      melden(context, tr('Auf dem Handy liegen keine Fotos, die schon sicher auf dem NAS sind.'));
-      return;
-    }
-    final ok = await bestaetigen(context,
-        titel: tr('Platz freigeben?'),
-        text: sicher.length == 1
-            ? tr('Ein Foto ({groesse}) liegt sicher auf dem NAS. Es wird vom Handy entfernt und bleibt auf dem NAS. Android fragt gleich noch einmal nach; ab Android 11 lässt es sich 30 Tage lang aus dem Papierkorb des Handys zurückholen.',
-                {'groesse': _groesse(bytes)})
-            : tr('{n} Fotos und Videos ({groesse}) liegen sicher auf dem NAS. Sie werden vom Handy entfernt und bleiben auf dem NAS. Android fragt gleich noch einmal nach; ab Android 11 lassen sie sich 30 Tage lang aus dem Papierkorb des Handys zurückholen.',
-                {'n': sicher.length, 'groesse': _groesse(bytes)}),
-        knopf: tr('Vom Handy entfernen'));
-    if (!ok) return;
-    final weg = await handyLoeschen(sicher);
-    await Speicher.gesichertVergessen(weg);
-    if (mounted) melden(context, tr('{n} vom Handy entfernt.', {'n': weg.length}));
-    _laden();
-  }
-
-  static String _groesse(int bytes) {
-    if (bytes >= 1 << 30) return tr('{n} GB', {'n': (bytes / (1 << 30)).toStringAsFixed(1)});
-    if (bytes >= 1 << 20) return tr('{n} MB', {'n': (bytes / (1 << 20)).round()});
-    return tr('{n} KB', {'n': (bytes / 1024).round()});
-  }
-
   @override
   Widget build(BuildContext context) {
     final e = _e;
@@ -399,21 +311,6 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
                           tooltip: tr('Ziel und Ordnung'), icon: const Icon(Icons.tune), onPressed: () => _albumEinstellen(a)),
                       controlAffinity: ListTileControlAffinity.leading,
                     ),
-                  _Titel(tr('Wann sichern')),
-                  _RegelZeile(titel: tr('Fotos'), regel: e.fotos, geaendert: _speichern),
-                  _RegelZeile(titel: tr('Videos'), regel: e.videos, geaendert: _speichern),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                    child: Text(tr('«Beim Laden»: nur wenn das Handy am Ladekabel hängt. So schonst du Akku und Datenvolumen.'),
-                        style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-                  ),
-                  _Titel(tr('Speicher')),
-                  ListTile(
-                    leading: const Icon(Icons.cleaning_services_outlined),
-                    title: Text(tr('Platz freigeben')),
-                    subtitle: Text(tr('Entfernt Fotos vom Handy, die nachweislich sicher auf dem NAS liegen.')),
-                    onTap: _speicherFreigeben,
-                  ),
                 ],
               ]),
             ),
@@ -485,4 +382,147 @@ class _RegelZeile extends StatelessWidget {
           ]),
         ]),
       );
+}
+
+/// Platz freigeben: entfernt vom Handy nur, was nachweislich auf dem NAS liegt.
+/// Jede Datei wird geprüft (gleicher Fingerabdruck wie auf dem Server), nicht nur das Backup-Gedächtnis.
+Future<void> platzFreigeben(BuildContext context) async {
+  final api = apiVon(context);
+  final stand = ValueNotifier<String>(tr('Suche gesicherte Fotos …'));
+  var abbrechen = false;
+  unawaited(showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (c) => AlertDialog(
+      title: Text(tr('Platz freigeben')),
+      content: Row(children: [
+        const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
+        const SizedBox(width: 16),
+        Expanded(child: ValueListenableBuilder(valueListenable: stand, builder: (_, s, _) => Text(s))),
+      ]),
+      actions: [
+        TextButton(
+            onPressed: () {
+              abbrechen = true;
+              Navigator.pop(c);
+            },
+            child: Text(tr('Abbrechen'))),
+      ],
+    ),
+  ));
+  final sicher = <AssetEntity>[];
+  var bytes = 0;
+  String? fehler;
+  try {
+    if (api.basis == null && await api.verbindungFinden() == null) {
+      throw ApiFehler(tr('Das NAS ist gerade nicht erreichbar. Platz freigeben geht nur, wenn Pictscher nachsehen kann.'));
+    }
+    final kandidaten = <AssetEntity>[];
+    for (final id in await Speicher.gesichertLesen()) {
+      final a = await AssetEntity.fromId(id);
+      if (a != null) kandidaten.add(a);
+    }
+    // In Paketen: Fingerabdruck berechnen, dann den Server fragen
+    for (var i = 0; i < kandidaten.length && !abbrechen; i += 100) {
+      final paket = <String, ({AssetEntity a, int bytes})>{};
+      for (final a in kandidaten.skip(i).take(100)) {
+        if (abbrechen) break;
+        stand.value = tr('Prüfe {i} von {n} …', {'i': math.min(kandidaten.length, i + paket.length + 1), 'n': kandidaten.length});
+        final d = await handyAbdruck(a);
+        if (d != null) paket[d.abdruck] = (a: a, bytes: d.bytes);
+      }
+      if (paket.isEmpty || abbrechen) continue;
+      final vorhanden = await api.abdrueckePruefen(paket.keys.toList());
+      for (final abdruck in vorhanden.keys) {
+        final p = paket[abdruck];
+        if (p == null) continue;
+        sicher.add(p.a);
+        bytes += p.bytes;
+      }
+    }
+  } on ApiFehler catch (f) {
+    fehler = f.meldung;
+  } catch (f) {
+    fehler = tr('Das Prüfen hat nicht geklappt: {fehler}', {'fehler': f});
+  }
+  if (!context.mounted) return;
+  if (abbrechen) return;
+  Navigator.of(context, rootNavigator: true).pop();
+  if (fehler != null) {
+    melden(context, fehler);
+    return;
+  }
+  if (sicher.isEmpty) {
+    melden(context, tr('Auf dem Handy liegen keine Fotos, die schon sicher auf dem NAS sind.'));
+    return;
+  }
+  final ok = await bestaetigen(context,
+      titel: tr('Platz freigeben?'),
+      text: sicher.length == 1
+          ? tr('Ein Foto ({groesse}) liegt sicher auf dem NAS. Es wird vom Handy entfernt und bleibt auf dem NAS. Android fragt gleich noch einmal nach; ab Android 11 lässt es sich 30 Tage lang aus dem Papierkorb des Handys zurückholen.',
+              {'groesse': _groesse(bytes)})
+          : tr('{n} Fotos und Videos ({groesse}) liegen sicher auf dem NAS. Sie werden vom Handy entfernt und bleiben auf dem NAS. Android fragt gleich noch einmal nach; ab Android 11 lassen sie sich 30 Tage lang aus dem Papierkorb des Handys zurückholen.',
+              {'n': sicher.length, 'groesse': _groesse(bytes)}),
+      knopf: tr('Vom Handy entfernen'));
+  if (!ok) return;
+  final weg = await handyLoeschen(sicher);
+  await Speicher.gesichertVergessen(weg);
+  if (context.mounted) melden(context, tr('{n} vom Handy entfernt.', {'n': weg.length}));
+}
+
+String _groesse(int bytes) {
+  if (bytes >= 1 << 30) return tr('{n} GB', {'n': (bytes / (1 << 30)).toStringAsFixed(1)});
+  if (bytes >= 1 << 20) return tr('{n} MB', {'n': (bytes / (1 << 20)).round()});
+  return tr('{n} KB', {'n': (bytes / 1024).round()});
+}
+
+/// «Mehr › Wann sichern»: wann das Backup über WLAN und mobile Daten laufen darf.
+class WannSichernSeite extends StatefulWidget {
+  const WannSichernSeite({super.key});
+
+  @override
+  State<WannSichernSeite> createState() => _WannSichernSeiteState();
+}
+
+class _WannSichernSeiteState extends State<WannSichernSeite> {
+  BackupEinstellungen? _e;
+
+  Speicher get _speicher => apiVon(context).speicher;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _speicher.neuLaden();
+      if (mounted) setState(() => _e = _speicher.backup);
+    });
+  }
+
+  /// Nur die Regeln ändern, den Rest (Alben, ein/aus) frisch lassen.
+  Future<void> _speichern() async {
+    final frisch = _speicher.backup
+      ..fotos = _e!.fotos
+      ..videos = _e!.videos;
+    await _speicher.backupSpeichern(frisch);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = _e;
+    final t = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(tr('Wann sichern'))),
+      body: e == null
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(padding: const EdgeInsets.only(top: 8, bottom: 32), children: [
+              _RegelZeile(titel: tr('Fotos'), regel: e.fotos, geaendert: _speichern),
+              _RegelZeile(titel: tr('Videos'), regel: e.videos, geaendert: _speichern),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Text(tr('«Beim Laden»: nur wenn das Handy am Ladekabel hängt. So schonst du Akku und Datenvolumen.'),
+                    style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+              ),
+            ]),
+    );
+  }
 }
