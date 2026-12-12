@@ -325,6 +325,7 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
     final medien = _inhalt!.medien;
     Navigator.of(context, rootNavigator: true).push(TrichterRoute(
       kachel: kachel,
+      eintrag: Eintrag.vonNas(m),
       builder: (_) => Betrachter(eintraege: medien.map(Eintrag.vonNas).toList(), start: medien.indexOf(m)),
     ));
   }
@@ -434,13 +435,15 @@ class _OrdnerSeiteState extends State<OrdnerSeite> {
                             itemCount: i.medien.length,
                             itemBuilder: (context, k) {
                               final m = i.medien[k];
-                              return FotoKachel(
-                                eintrag: Eintrag.vonNas(m),
-                                gewaehlt: _waehlen ? _auswahl.contains(m.id) : null,
-                                onTap: () => _waehlen
-                                    ? setState(() => _auswahl.contains(m.id) ? _auswahl.remove(m.id) : _auswahl.add(m.id))
-                                    : _oeffnen(m, context),
-                                onLongPress: () => setState(() => _auswahl.add(m.id)),
+                              return Builder(
+                                builder: (kachel) => FotoKachel(
+                                  eintrag: Eintrag.vonNas(m),
+                                  gewaehlt: _waehlen ? _auswahl.contains(m.id) : null,
+                                  onTap: () => _waehlen
+                                      ? setState(() => _auswahl.contains(m.id) ? _auswahl.remove(m.id) : _auswahl.add(m.id))
+                                      : _oeffnen(m, kachel),
+                                  onLongPress: () => setState(() => _auswahl.add(m.id)),
+                                ),
                               );
                             },
                           ),

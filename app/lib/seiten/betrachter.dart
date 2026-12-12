@@ -199,8 +199,6 @@ class _BetrachterState extends State<Betrachter> {
   Future<void> _aktion(String was) async {
     final e = _aktuell;
     switch (was) {
-      case 'editor':
-        await _bearbeiten(e);
       case 'bearbeiten':
         if (!await bearbeitenMit(e.lokal!) && mounted) melden(context, tr('Keine App zum Bearbeiten gefunden.'));
       case 'sichern':
@@ -357,6 +355,12 @@ class _BetrachterState extends State<Betrachter> {
                           ),
                           onPressed: _favorit,
                         ),
+                      if (!m.istVideo)
+                        IconButton(
+                          tooltip: tr('Bearbeiten'),
+                          icon: const Icon(Icons.tune_rounded),
+                          onPressed: _beschaeftigt ? null : () => _bearbeiten(m),
+                        ),
                       IconButton(
                         tooltip: tr('Teilen'),
                         icon: const Icon(Icons.share_outlined),
@@ -366,8 +370,6 @@ class _BetrachterState extends State<Betrachter> {
                         tooltip: tr('Mehr'),
                         onSelected: _aktion,
                         itemBuilder: (_) => [
-                          if (!m.istVideo)
-                            PopupMenuItem(value: 'editor', child: ListTile(leading: const Icon(Icons.tune_rounded), title: Text(tr('Bearbeiten')))),
                           if (m.lokal != null)
                             PopupMenuItem(value: 'bearbeiten', child: ListTile(leading: const Icon(Icons.edit_outlined), title: Text(tr('Bearbeiten mit …')))),
                           if (m.ort == Ort.handy)
