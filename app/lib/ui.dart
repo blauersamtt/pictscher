@@ -29,8 +29,10 @@ class ServerBild extends StatelessWidget {
       httpHeaders: api.kopf,
       fit: fit,
       fadeInDuration: const Duration(milliseconds: 120),
-      placeholder: (_, _) => ColoredBox(color: farbe),
-      errorWidget: (_, _, _) => ColoredBox(
+      // Das grosse Bild liegt im Betrachter über dem kleinen: solange es lädt, bleibt das kleine sichtbar
+      // (keine dunkle Fläche dazwischen, die beim Öffnen flackert)
+      placeholder: (_, _) => gross ? const SizedBox.shrink() : ColoredBox(color: farbe),
+      errorWidget: (_, _, _) => gross ? const SizedBox.shrink() : ColoredBox(
         color: farbe,
         child: Icon(Icons.broken_image_outlined, color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
@@ -57,7 +59,8 @@ class EintragBild extends StatelessWidget {
         thumbnailFormat: ThumbnailFormat.jpeg,
         fit: fit,
         errorBuilder: (_, _, _) => ColoredBox(color: farbe),
-        frameBuilder: (_, kind, frame, _) => frame == null ? ColoredBox(color: farbe) : kind,
+        frameBuilder: (_, kind, frame, _) =>
+            frame != null ? kind : (gross ? const SizedBox.shrink() : ColoredBox(color: farbe)),
       );
     }
     if (eintrag.nas != null) return ServerBild(id: eintrag.nas!.id, gross: gross, fit: fit);
@@ -394,20 +397,17 @@ class Plaettchen {
   static const tuerkis = Color(0xFF14B8A6);
 }
 
-/// Öffnet eine Seite trichterförmig aus einer Kachel heraus: Die Ecken weit weg von der Kachel
-/// laufen voraus, die nahen folgen. Liegt das Foto unten, geht es nach oben auf; liegt es links,
-/// nach rechts – und beim Schliessen genau umgekehrt zurück in die Kachel.
-class TrichterRoute<T> extends PageRouteBuilder<T> {
-  TrichterRoute({required BuildContext kachel, required WidgetBuilder builder})
-      : _start = _rechteck(kachel),
-        super(
-          opaque: false,
-          barrierColor: null,
-          transitionDuration: const Duration(milliseconds: 420),
-          reverseTransitionDuration: const Duration(milliseconds: 340),
-          pageBuilder: (context, _, _) => builder(context),
-        );
+/// Öffnet den Betrachter aus der angetippten Kachel heraus: Das Vorschaubild fliegt von seiner
+/// Stelle im Raster an seinen Platz im Vollbild und wächst dabei. Liegt die Kachel unten, geht es
+/// nach oben auf, liegt sie links, nach rechts. Beim Schliessen blendet die Seite sanft aus.
+///
+/// Bewusst ohne Zuschneiden oder Durchsichtigkeit der ganzen Seite: Bewegt wird nur ein Bild,
+/// das schon im Zwischenspeicher liegt. Das bleibt auch auf älteren Handys flüssig.
+class TrichterRoute<T> extends PageRoute<T> {
+  TrichterRoute({required BuildContext kachel, required this.builder, this.eintrag}) : _start = _rechteck(kachel);
 
+  final WidgetBuilder builder;
+  final Eintrag? eintrag;
   final Rect? _start;
 
   static Rect? _rechteck(BuildContext c) {
@@ -417,58 +417,77 @@ class TrichterRoute<T> extends PageRouteBuilder<T> {
   }
 
   @override
+  bool get opaque => false;
+  @override
+  Color? get barrierColor => null;
+  @override
+  String? get barrierLabel => null;
+  @override
+  bool get maintainState => true;
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 320);
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 200);
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) =>
+      builder(context);
+
+  /// Seitenverhältnis des Fotos (Breite / Höhe), damit das Bild genau dort landet, wo es im Betrachter steht.
+  double get _verhaeltnis {
+    final e = eintrag;
+    final l = e?.lokal;
+    if (l != null) {
+      final g = l.orientatedSize;
+      if (g.width > 0 && g.height > 0) return g.width / g.height;
+    }
+    final n = e?.nas;
+    if (n != null && (n.breite ?? 0) > 0 && (n.hoehe ?? 0) > 0) return n.breite! / n.hoehe!;
+    return 1;
+  }
+
+  @override
   Widget buildTransitions(BuildContext context, Animation<double> animation, Animation<double> _, Widget child) {
     final start = _start;
-    if (start == null || MediaQuery.disableAnimationsOf(context)) {
-      return FadeTransition(opacity: animation, child: child);
-    }
+    final e = eintrag;
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final verhaeltnis = _verhaeltnis;
+    // Immer derselbe Aufbau, damit der Betrachter während der Animation nicht neu entsteht
     return AnimatedBuilder(
       animation: animation,
       child: child,
-      builder: (context, child) {
-        final t = animation.value;
-        final groesse = MediaQuery.sizeOf(context);
-        return Stack(children: [
-          // Hintergrund dunkelt ab, während das Foto aufgeht
-          Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: Curves.easeOut.transform(t)))),
+      builder: (context, seite) {
+        final v = animation.value;
+        final fliegen = start != null && e != null && animation.status != AnimationStatus.reverse && v < 1;
+        final weich = Curves.easeOutCubic.transform(v);
+        Rect? r;
+        if (fliegen) {
+          final g = MediaQuery.sizeOf(context);
+          final breit = verhaeltnis > g.width / g.height;
+          final ziel = Rect.fromCenter(
+            center: g.center(Offset.zero),
+            width: breit ? g.width : g.height * verhaeltnis,
+            height: breit ? g.width / verhaeltnis : g.height,
+          );
+          r = Rect.lerp(start, ziel, weich);
+        }
+        // Beim Öffnen erscheint die echte Seite erst am Schluss, wenn das Bild schon an seinem Platz liegt.
+        // Beim Schliessen (oder ohne Startpunkt) blendet sie einfach sanft aus bzw. ein.
+        final sichtbar = fliegen ? ((v - 0.85) / 0.15).clamp(0.0, 1.0) : (v >= 1 ? 1.0 : weich);
+        final massstab = fliegen || v >= 1 ? 1.0 : 0.94 + 0.06 * weich;
+        return Stack(fit: StackFit.expand, children: [
+          Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: fliegen ? weich : 0))),
+          Positioned.fromRect(
+            rect: r ?? Rect.zero,
+            child: r == null
+                ? const SizedBox.shrink()
+                : ClipRRect(borderRadius: BorderRadius.circular(12 * (1 - weich)), child: EintragBild(eintrag: e!)),
+          ),
           Positioned.fill(
-            child: ClipPath(
-              clipper: _TrichterForm(start, Offset.zero & groesse, t),
-              child: Opacity(opacity: Curves.easeOut.transform((t * 1.6).clamp(0, 1)), child: child),
-            ),
+            child: Transform.scale(scale: massstab, child: Opacity(opacity: sichtbar, child: seite)),
           ),
         ]);
       },
     );
   }
-}
-
-class _TrichterForm extends CustomClipper<Path> {
-  _TrichterForm(this.von, this.nach, this.t);
-  final Rect von, nach;
-  final double t;
-
-  @override
-  Path getClip(Size size) {
-    final mitte = von.center;
-    final ecken = [(von.topLeft, nach.topLeft), (von.topRight, nach.topRight), (von.bottomRight, nach.bottomRight), (von.bottomLeft, nach.bottomLeft)];
-    final weiteste = ecken.map((e) => (e.$2 - mitte).distance).reduce((a, b) => a > b ? a : b);
-    final punkte = [
-      for (final (a, b) in ecken)
-        // Ferne Ecken (w nahe 1) laufen voraus, nahe Ecken (w klein) hinken etwas nach
-        Offset.lerp(a, b, _verlauf(t, (b - mitte).distance / weiteste))!,
-    ];
-    final p = Path()..addPolygon(punkte, true);
-    // Kurz vor dem Ende auf das ganze Bild runden, damit nichts abgeschnitten bleibt
-    return t > 0.995 ? (Path()..addRect(nach)) : p;
-  }
-
-  static double _verlauf(double t, double w) {
-    final verzoegerung = (1 - w) * 0.28;
-    final lokal = ((t - verzoegerung) / (1 - verzoegerung)).clamp(0.0, 1.0);
-    return Curves.easeOutCubic.transform(lokal);
-  }
-
-  @override
-  bool shouldReclip(_TrichterForm alt) => alt.t != t || alt.von != von || alt.nach != nach;
 }
