@@ -10,7 +10,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'package:photo_manager/photo_manager.dart';
+
 import '../api.dart';
+import '../editor/editor.dart';
 import '../galerie/eintrag.dart';
 import '../galerie/handy.dart';
 import '../speicher.dart';
@@ -196,6 +199,8 @@ class _BetrachterState extends State<Betrachter> {
   Future<void> _aktion(String was) async {
     final e = _aktuell;
     switch (was) {
+      case 'editor':
+        await _bearbeiten(e);
       case 'bearbeiten':
         if (!await bearbeitenMit(e.lokal!) && mounted) melden(context, tr('Keine App zum Bearbeiten gefunden.'));
       case 'sichern':
@@ -230,6 +235,52 @@ class _BetrachterState extends State<Betrachter> {
         e.nas = null;
         e.gesichert = false;
         _entfernenWennLeer(e);
+    }
+  }
+
+  /// Eigener Editor. Das Original bleibt unverändert, gespeichert wird eine Kopie daneben:
+  /// auf dem Handy im selben Album, sonst im selben Ordner auf dem NAS.
+  Future<void> _bearbeiten(Eintrag e) async {
+    final api = apiVon(context);
+    setState(() => _beschaeftigt = true);
+    Uint8List? original;
+    try {
+      original = await e.lokal?.originBytes ?? await e.datei?.readAsBytes();
+      if (original == null && e.nas != null) {
+        final r = await http.get(Uri.parse(api.originalUrl(e.nas!.id)), headers: api.kopf);
+        if (r.statusCode != 200) throw ApiFehler(tr('Das Original liess sich nicht laden.'));
+        original = r.bodyBytes;
+      }
+    } catch (f) {
+      if (mounted) melden(context, f is ApiFehler ? f.meldung : tr('Das Original liess sich nicht laden.'));
+    } finally {
+      if (mounted) setState(() => _beschaeftigt = false);
+    }
+    if (original == null || !mounted) return;
+    final neu = await bildBearbeiten(context, original);
+    if (neu == null || !mounted) return;
+
+    final basis = e.name.contains('.') ? e.name.substring(0, e.name.lastIndexOf('.')) : e.name;
+    final name = '${basis}_bearbeitet.jpg';
+    setState(() => _beschaeftigt = true);
+    try {
+      if (e.lokal != null || e.datei != null) {
+        await PhotoManager.editor.saveImage(neu, filename: name, title: name, relativePath: e.lokal?.relativePath);
+        if (mounted) melden(context, tr('Als Kopie auf dem Handy gespeichert.'));
+      } else {
+        final info = await api.get('/medien/${e.nas!.id}') as Map;
+        final ordnerId = (info['ordner'] as Map)['id'] as String;
+        final temp = File('${(await getTemporaryDirectory()).path}/$name');
+        await temp.writeAsBytes(neu, flush: true);
+        await api.hochladen(ordnerId, temp, name);
+        await temp.delete().catchError((_) => temp);
+        if (mounted) melden(context, tr('Als Kopie auf dem NAS gespeichert.'));
+      }
+      widget.geaendert?.call();
+    } catch (f) {
+      if (mounted) melden(context, f is ApiFehler ? f.meldung : tr('Das Bild liess sich nicht speichern.'));
+    } finally {
+      if (mounted) setState(() => _beschaeftigt = false);
     }
   }
 
@@ -315,6 +366,8 @@ class _BetrachterState extends State<Betrachter> {
                         tooltip: tr('Mehr'),
                         onSelected: _aktion,
                         itemBuilder: (_) => [
+                          if (!m.istVideo)
+                            PopupMenuItem(value: 'editor', child: ListTile(leading: const Icon(Icons.tune_rounded), title: Text(tr('Bearbeiten')))),
                           if (m.lokal != null)
                             PopupMenuItem(value: 'bearbeiten', child: ListTile(leading: const Icon(Icons.edit_outlined), title: Text(tr('Bearbeiten mit …')))),
                           if (m.ort == Ort.handy)

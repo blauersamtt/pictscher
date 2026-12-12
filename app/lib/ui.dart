@@ -393,3 +393,82 @@ class Plaettchen {
   static const rot = Color(0xFFE5484D);
   static const tuerkis = Color(0xFF14B8A6);
 }
+
+/// Öffnet eine Seite trichterförmig aus einer Kachel heraus: Die Ecken weit weg von der Kachel
+/// laufen voraus, die nahen folgen. Liegt das Foto unten, geht es nach oben auf; liegt es links,
+/// nach rechts – und beim Schliessen genau umgekehrt zurück in die Kachel.
+class TrichterRoute<T> extends PageRouteBuilder<T> {
+  TrichterRoute({required BuildContext kachel, required WidgetBuilder builder})
+      : _start = _rechteck(kachel),
+        super(
+          opaque: false,
+          barrierColor: null,
+          transitionDuration: const Duration(milliseconds: 420),
+          reverseTransitionDuration: const Duration(milliseconds: 340),
+          pageBuilder: (context, _, _) => builder(context),
+        );
+
+  final Rect? _start;
+
+  static Rect? _rechteck(BuildContext c) {
+    final box = c.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  @override
+  Widget buildTransitions(BuildContext context, Animation<double> animation, Animation<double> _, Widget child) {
+    final start = _start;
+    if (start == null || MediaQuery.disableAnimationsOf(context)) {
+      return FadeTransition(opacity: animation, child: child);
+    }
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        final t = animation.value;
+        final groesse = MediaQuery.sizeOf(context);
+        return Stack(children: [
+          // Hintergrund dunkelt ab, während das Foto aufgeht
+          Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: Curves.easeOut.transform(t)))),
+          Positioned.fill(
+            child: ClipPath(
+              clipper: _TrichterForm(start, Offset.zero & groesse, t),
+              child: Opacity(opacity: Curves.easeOut.transform((t * 1.6).clamp(0, 1)), child: child),
+            ),
+          ),
+        ]);
+      },
+    );
+  }
+}
+
+class _TrichterForm extends CustomClipper<Path> {
+  _TrichterForm(this.von, this.nach, this.t);
+  final Rect von, nach;
+  final double t;
+
+  @override
+  Path getClip(Size size) {
+    final mitte = von.center;
+    final ecken = [(von.topLeft, nach.topLeft), (von.topRight, nach.topRight), (von.bottomRight, nach.bottomRight), (von.bottomLeft, nach.bottomLeft)];
+    final weiteste = ecken.map((e) => (e.$2 - mitte).distance).reduce((a, b) => a > b ? a : b);
+    final punkte = [
+      for (final (a, b) in ecken)
+        // Ferne Ecken (w nahe 1) laufen voraus, nahe Ecken (w klein) hinken etwas nach
+        Offset.lerp(a, b, _verlauf(t, (b - mitte).distance / weiteste))!,
+    ];
+    final p = Path()..addPolygon(punkte, true);
+    // Kurz vor dem Ende auf das ganze Bild runden, damit nichts abgeschnitten bleibt
+    return t > 0.995 ? (Path()..addRect(nach)) : p;
+  }
+
+  static double _verlauf(double t, double w) {
+    final verzoegerung = (1 - w) * 0.28;
+    final lokal = ((t - verzoegerung) / (1 - verzoegerung)).clamp(0.0, 1.0);
+    return Curves.easeOutCubic.transform(lokal);
+  }
+
+  @override
+  bool shouldReclip(_TrichterForm alt) => alt.t != t || alt.von != von || alt.nach != nach;
+}

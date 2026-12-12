@@ -114,7 +114,7 @@
 		overflow: hidden;
 		border-radius: 2px;
 		content-visibility: auto;
-		contain-intrinsic-size: 168px;
+		contain-intrinsic-size: var(--kachel, 168px);
 	}
 	.kachel img {
 		width: 100%;

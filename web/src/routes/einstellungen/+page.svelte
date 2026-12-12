@@ -4,7 +4,7 @@
 	import Dialog from '../../lib/Dialog.svelte';
 	import KiEinstellungen from '../../lib/KiEinstellungen.svelte';
 	import { tvAnsichtAnwenden, tvWahl, type TvWahl } from '../../lib/raumnavigation';
-	import { anzahl, bytes, zeitpunkt } from '../../lib/format';
+	import { anzahl, zeitpunkt } from '../../lib/format';
 	import { spracheEinstellen, spracheZustand, sprachNamen, t, type SprachWahl } from '../../lib/sprache.svelte';
 	import Symbol from '../../lib/Symbol.svelte';
 	import { bereicheLaden, fehlerMelden, melden, zustand } from '../../lib/zustand.svelte';
@@ -31,9 +31,6 @@
 	interface Status {
 		version: string;
 		update: { version: string; url: string } | null;
-		medien: number;
-		bytes: number;
-		arbeit: Record<string, { offen: number; laeuft: number; fehler: number }>;
 	}
 
 	const istAdmin = $derived(zustand.benutzer?.istAdmin ?? false);
@@ -64,20 +61,6 @@
 	}
 	laden();
 
-	// Solange im Hintergrund gearbeitet wird, den Stand nachführen
-	const arbeitOffen = $derived(status ? Object.values(status.arbeit).reduce((s, a) => s + a.offen + a.laeuft, 0) : 0);
-	$effect(() => {
-		if (!arbeitOffen) return;
-		const uhr = setInterval(async () => {
-			try {
-				status = await get<Status>('/status');
-			} catch {
-				/* nächstes Mal */
-			}
-		}, 3000);
-		return () => clearInterval(uhr);
-	});
-
 	// ── Arbeitstempo im Hintergrund ──
 	type Tempo = 'sanft' | 'normal' | 'voll';
 	interface Arbeitstempo {
@@ -106,13 +89,6 @@
 		aus: t('Videos werden mit dem Prozessor umgewandelt (abgeschaltet mit PZ_VIDEO_HARDWARE=aus).'),
 		'nicht gefunden': t('Videos werden mit dem Prozessor umgewandelt. Tipp: Gerät /dev/dri an den Container geben, dann übernimmt die Grafikeinheit (siehe Anleitung).'),
 		gestört: t('Die Grafikeinheit hat mehrmals versagt, Videos laufen über den Prozessor. Rechte von /dev/dri prüfen.')
-	});
-
-	const ARBEIT: Record<string, string> = $derived({
-		vorschau: t('Vorschaubilder'),
-		video: t('Videos umwandeln'),
-		abgleich: t('Änderungen übernehmen'),
-		vollscan: t('Ordner durchsuchen')
 	});
 
 	// ── Passwort ──
@@ -245,6 +221,27 @@
 <main>
 	<h1>{t('Einstellungen')}</h1>
 
+	<nav class="sprung" aria-label={t('Bereiche der Einstellungen')}>
+		<a href="#fuer-mich">{t('Für mich')}</a>
+		{#if istAdmin}<a href="#haushalt">{t('Haushalt')}</a>{/if}
+		<a href="#hintergrund">{t('Hintergrund')}</a>
+		<a href="#ueber">{t('Über Pictscher')}</a>
+	</nav>
+
+	<div class="verweise">
+		<a class="verweis" href="/statistik">
+			<Symbol name="statistik" />
+			<span><b>{t('Statistik')}</b><small>{t('Wie viele Fotos, wie viel Platz, aus welchen Jahren')}</small></span>
+		</a>
+		{#if istAdmin}
+			<a class="verweis" href="/system">
+				<Symbol name="system" />
+				<span><b>{t('Systemzustand')}</b><small>{t('Läuft alles? Speicherplatz, KI, Videos, Fehler')}</small></span>
+			</a>
+		{/if}
+	</div>
+
+	<h2 class="gruppe" id="fuer-mich">{t('Für mich')}</h2>
 	<section class="panel">
 		<h2>{t('Mein Konto')}</h2>
 		<p class="leise">
@@ -280,6 +277,7 @@
 	</section>
 
 	{#if istAdmin}
+		<h2 class="gruppe" id="haushalt">{t('Haushalt')}</h2>
 		<section class="panel">
 			<div class="kopf">
 				<h2>{t('Personen')}</h2>
@@ -366,6 +364,7 @@
 		</form>
 	</section>
 
+	<h2 class="gruppe" id="hintergrund">{t('Hintergrund')}</h2>
 	{#if istAdmin && arbeitstempo}
 		<section class="panel">
 			<h2>{t('Hintergrundarbeit')}</h2>
@@ -384,38 +383,22 @@
 
 	<KiEinstellungen />
 
-	{#if status}
-		<section class="panel">
-			<h2>{t('System')}</h2>
-			<dl>
-				<dt>{t('Version')}</dt>
-				<dd class="mono">{status.version}</dd>
-				<dt>{t('Fotos und Videos')}</dt>
-				<dd>{anzahl(status.medien, 'Datei', 'Dateien')} · {bytes(status.bytes)}</dd>
-				<dt>{t('Im Hintergrund')}</dt>
-				<dd>
-					{#if arbeitOffen}
-						{#each Object.entries(status.arbeit).filter(([, a]) => a.offen + a.laeuft) as [art, a] (art)}
-							<div>{t('{arbeit}: noch {n}', { arbeit: ARBEIT[art] ?? art, n: a.offen + a.laeuft })}</div>
-						{/each}
-					{:else}
-						{t('Alles erledigt.')}
-					{/if}
-					{#each Object.entries(status.arbeit).filter(([, a]) => a.fehler) as [art, a] (art)}
-						<div class="fehlertext">{t('{arbeit}: {n} fehlgeschlagen', { arbeit: ARBEIT[art] ?? art, n: a.fehler })}</div>
-					{/each}
-				</dd>
-			</dl>
-			{#if status.update}
-				<div class="update">
-					<b>{t('Version {version} ist verfügbar.', { version: status.update.version })}</b>
-					<span class="leise"
-						>{t('Unter Unraid: Docker → „Update“ beim Pictscher-Container. Mit Docker Compose:')} <span class="mono">docker compose pull && docker compose up -d</span></span>
-					<a class="knopf" href={status.update.url} target="_blank" rel="noreferrer">{t('Was ist neu?')}</a>
-				</div>
-			{/if}
-		</section>
-	{/if}
+	<h2 class="gruppe" id="ueber">{t('Über Pictscher')}</h2>
+	<section class="panel">
+		<dl>
+			<dt>{t('Version')}</dt>
+			<dd class="mono">{status?.version ?? '–'}</dd>
+		</dl>
+		{#if status?.update}
+			<div class="update">
+				<b>{t('Version {version} ist verfügbar.', { version: status.update.version })}</b>
+				<span class="leise"
+					>{t('Unter Unraid: Docker → „Update“ beim Pictscher-Container. Mit Docker Compose:')} <span class="mono">docker compose pull && docker compose up -d</span></span>
+				<a class="knopf" href={status.update.url} target="_blank" rel="noreferrer">{t('Was ist neu?')}</a>
+			</div>
+		{/if}
+		{#if istAdmin}<p class="leise">{t('Ob alles rund läuft, zeigt der')} <a href="/system">{t('Systemzustand')}</a>.</p>{/if}
+	</section>
 	<div class="fuss"><Zerokool lizenz /></div>
 </main>
 
@@ -555,6 +538,59 @@
 	.fuss {
 		text-align: center;
 		margin-top: 12px;
+	}
+	h2.gruppe {
+		margin: 18px 0 -6px 4px;
+		font: 500 12px var(--pz-mono);
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		color: var(--pz-text-leise);
+		scroll-margin-top: 16px;
+	}
+	.sprung {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.sprung a {
+		padding: 5px 12px;
+		border-radius: 999px;
+		border: 1px solid var(--pz-linie);
+		background: var(--pz-flaeche);
+		text-decoration: none;
+		font-weight: 500;
+	}
+	.sprung a:hover {
+		background: var(--pz-flaeche-2);
+	}
+	.verweise {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+		gap: 12px;
+	}
+	.verweis {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		padding: 18px 20px;
+		border-radius: 28px;
+		border: 1px solid var(--pz-linie);
+		background:
+			radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--pz-blende-sonne) 18%, transparent) 0, transparent 60%),
+			var(--pz-flaeche);
+		text-decoration: none;
+		color: var(--pz-text);
+	}
+	.verweis:hover {
+		border-color: var(--pz-akzent);
+	}
+	.verweis span {
+		display: grid;
+		gap: 2px;
+	}
+	.verweis small {
+		color: var(--pz-text-leise);
+		font-size: 13px;
 	}
 	@media (max-width: 860px) {
 		main {

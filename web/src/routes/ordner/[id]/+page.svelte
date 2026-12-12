@@ -7,6 +7,8 @@
 	import Dialog from '../../../lib/Dialog.svelte';
 	import { anzahl } from '../../../lib/format';
 	import Fotoraster from '../../../lib/Fotoraster.svelte';
+	import GroessenRegler from '../../../lib/GroessenRegler.svelte';
+	import { kachelRad, kachelStil } from '../../../lib/kachelgroesse.svelte';
 	import { menueZeigen, type MenueEintrag } from '../../../lib/rechtsklick.svelte';
 	import Freigaben from '../../../lib/Freigaben.svelte';
 	import { ausDrop, ausEingabe, dateienHochladen } from '../../../lib/hochladen.svelte';
@@ -42,8 +44,6 @@
 	let dateiEingabe: HTMLInputElement | undefined = $state();
 	let ordnerEingabe: HTMLInputElement | undefined = $state();
 
-	let kachel = $state(Number(localStorage.getItem('pz-kachel') || 168));
-	$effect(() => localStorage.setItem('pz-kachel', String(kachel)));
 
 	const o = $derived(daten?.ordner);
 	/** Name des offenen Ordners, wie er angezeigt wird («Meine Fotos» übersetzt) */
@@ -465,12 +465,12 @@
 		{/if}
 
 		{#if daten.medien.length}
-			{#if daten.unterordner.length}<h2 class="abschnitt">{t('Fotos')}</h2>{/if}
-			<div style:--kachel="{kachel}px">
-				<Fotoraster medien={daten.medien} bind:auswahl {auswaehlen} ziehbar={darfBearbeiten} oeffnen={(i) => (offen = i)} kontextmenue={fotoMenue} />
+			<div class="fotokopf">
+				<GroessenRegler />
+				{#if daten.unterordner.length}<h2 class="abschnitt">{t('Fotos')}</h2>{/if}
 			</div>
-			<div class="zoom">
-				<input type="range" min="96" max="320" step="8" bind:value={kachel} aria-label={t('Grösse der Vorschaubilder')} />
+			<div style:--kachel={kachelStil()} use:kachelRad>
+				<Fotoraster medien={daten.medien} bind:auswahl {auswaehlen} ziehbar={darfBearbeiten} oeffnen={(i) => (offen = i)} kontextmenue={fotoMenue} />
 			</div>
 		{:else if !daten.unterordner.length}
 			<div class="leer">
@@ -747,9 +747,14 @@
 		font: 500 12px var(--pz-mono);
 		color: var(--pz-text-leise);
 	}
+	.fotokopf {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		margin-bottom: 12px;
+	}
 	.abschnitt {
 		font-size: 1rem;
-		margin-bottom: 12px;
 	}
 	.leer {
 		display: grid;
@@ -761,21 +766,6 @@
 	}
 	.leer h2 {
 		color: var(--pz-text);
-	}
-	.zoom {
-		position: fixed;
-		right: 24px;
-		bottom: 18px;
-		z-index: 10;
-		padding: 6px 12px;
-		border-radius: 999px;
-		background: color-mix(in srgb, var(--pz-flaeche) 90%, transparent);
-		border: 1px solid var(--pz-linie);
-		backdrop-filter: blur(8px);
-	}
-	.zoom input {
-		width: 110px;
-		accent-color: var(--pz-akzent);
 	}
 	main.zieht {
 		outline: 3px dashed var(--pz-akzent);
@@ -822,9 +812,6 @@
 		.ordnerraster {
 			grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
 			gap: 18px 14px;
-		}
-		.zoom {
-			display: none;
 		}
 		.auswahlleiste {
 			left: 8px;

@@ -6,6 +6,7 @@ import 'dart:ui';
 
 import 'package:battery_plus/battery_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,9 +28,16 @@ void hintergrundStart() {
       // Der Stand des Backups erscheint in der App: in der gewählten Sprache schreiben
       await spracheLaden();
       final speicher = await Speicher.laden();
-      await BackupDienst(Api(speicher)).laufen();
-    } catch (_) {
-      // Nicht neu versuchen lassen: der nächste Lauf kommt ohnehin in 15 Minuten
+      final meldung = await BackupDienst(Api(speicher)).laufen();
+      debugPrint('Pictscher-Backup im Hintergrund: $meldung');
+    } catch (f, stapel) {
+      // Nicht neu versuchen lassen (der nächste Lauf kommt ohnehin in 15 Minuten),
+      // aber den Grund in der App zeigen, statt ihn stillschweigend zu verschlucken
+      debugPrint('Pictscher-Backup im Hintergrund fehlgeschlagen: $f\n$stapel');
+      try {
+        final speicher = await Speicher.laden();
+        await speicher.backupStandSetzen(tr('Hintergrund-Backup fehlgeschlagen: {fehler}', {'fehler': '$f'}));
+      } catch (_) {}
     }
     return true;
   });
@@ -145,10 +153,16 @@ class BackupDienst {
     if (!manuell && !e.aktiv) return tr('Backup ist aus.');
     if (api.token == null) return tr('Nicht angemeldet.');
     if (!e.alben.values.any((a) => a.aktiv)) return await _ende(tr('Kein Album gewählt.'));
-    final recht = await PhotoManager.getPermissionState(
-        requestOption: const PermissionRequestOption(
-            androidPermission: AndroidPermission(type: RequestType.common, mediaLocation: true)));
-    if (!recht.hasAccess) return await _ende(tr('Pictscher darf nicht auf deine Fotos zugreifen.'));
+    try {
+      final recht = await PhotoManager.getPermissionState(
+          requestOption: const PermissionRequestOption(
+              androidPermission: AndroidPermission(type: RequestType.common, mediaLocation: true)));
+      if (!recht.hasAccess) return await _ende(tr('Pictscher darf nicht auf deine Fotos zugreifen.'));
+    } on PlatformException {
+      // Im Hintergrund (App geschlossen) gibt es kein Fenster, und diese Prüfung stürzt ab.
+      // Dann ohne Prüfung weiter: Fehlt das Recht wirklich, findet die Suche unten einfach nichts.
+      await PhotoManager.setIgnorePermissionCheck(true);
+    }
 
     final darf = await erlaubt(e);
     if (!darf.fotos && !darf.videos) return await _ende(darf.grund);

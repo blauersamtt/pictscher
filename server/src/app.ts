@@ -11,8 +11,10 @@ import { HttpFehler } from './lib/fehler.js';
 import { kiRouten } from './routes/ki.js';
 import { medienRouten } from './routes/medien.js';
 import { ordnerRouten } from './routes/ordner.js';
+import { statistikRouten } from './routes/statistik.js';
 import { systemRouten } from './routes/system.js';
 import { verwaltungRouten } from './routes/verwaltung.js';
+import { zustandRouten } from './routes/zustand.js';
 import './routes/hilfen.js';
 
 const GIB = 1024 ** 3;
@@ -90,6 +92,8 @@ export async function appBauen() {
     await medienRouten(api);
     await verwaltungRouten(api);
     await kiRouten(api);
+    await statistikRouten(api);
+    await zustandRouten(api);
     api.setNotFoundHandler((_req, antwort) => antwort.code(404).send({ fehler: 'Diese Schnittstelle gibt es nicht.', code: 'nicht_gefunden' }));
   }, { prefix: '/api' });
 
