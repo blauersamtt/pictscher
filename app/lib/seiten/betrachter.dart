@@ -14,8 +14,10 @@ import 'package:photo_manager/photo_manager.dart';
 
 import '../api.dart';
 import '../editor/editor.dart';
+import '../editor/exif.dart';
 import '../galerie/eintrag.dart';
 import '../galerie/handy.dart';
+import '../modelle.dart';
 import '../speicher.dart';
 import '../sprache.dart';
 import '../ui.dart';
@@ -236,7 +238,7 @@ class _BetrachterState extends State<Betrachter> {
     }
   }
 
-  /// Eigener Editor. Das Original bleibt unverändert, gespeichert wird eine Kopie daneben:
+  /// Eigener Editor. Danach fragt die App, ob das Original ersetzt oder eine Kopie daneben angelegt wird:
   /// auf dem Handy im selben Album, sonst im selben Ordner auf dem NAS.
   Future<void> _bearbeiten(Eintrag e) async {
     final api = apiVon(context);
@@ -255,31 +257,169 @@ class _BetrachterState extends State<Betrachter> {
       if (mounted) setState(() => _beschaeftigt = false);
     }
     if (original == null || !mounted) return;
-    final neu = await bildBearbeiten(context, original);
-    if (neu == null || !mounted) return;
+    final bearbeitet = await bildBearbeiten(context, original);
+    if (bearbeitet == null || !mounted) return;
+    // Datum, Ort und Kamera vom Original mitnehmen, damit das Bild in der Zeitleiste am selben Platz bleibt
+    final neu = exifUebernehmen(original, bearbeitet);
 
-    final basis = e.name.contains('.') ? e.name.substring(0, e.name.lastIndexOf('.')) : e.name;
-    final name = '${basis}_bearbeitet.jpg';
+    final handy = e.lokal != null || e.datei != null;
     setState(() => _beschaeftigt = true);
+    String wo;
+    String? ordnerId;
     try {
-      if (e.lokal != null || e.datei != null) {
-        await PhotoManager.editor.saveImage(neu, filename: name, title: name, relativePath: e.lokal?.relativePath);
-        if (mounted) melden(context, tr('Als Kopie auf dem Handy gespeichert.'));
+      if (handy) {
+        final pfad = (e.lokal?.relativePath ?? '').replaceAll(RegExp(r'/+$'), '');
+        wo = pfad.isEmpty ? tr('Auf dem Handy') : '${tr('Handy')} › ${pfad.replaceAll('/', ' › ')}';
       } else {
         final info = await api.get('/medien/${e.nas!.id}') as Map;
-        final ordnerId = (info['ordner'] as Map)['id'] as String;
-        final temp = File('${(await getTemporaryDirectory()).path}/$name');
-        await temp.writeAsBytes(neu, flush: true);
-        await api.hochladen(ordnerId, temp, name);
-        await temp.delete().catchError((_) => temp);
-        if (mounted) melden(context, tr('Als Kopie auf dem NAS gespeichert.'));
+        final ordner = info['ordner'] as Map;
+        ordnerId = ordner['id'] as String;
+        final kette = [for (final b in (ordner['brotkrumen'] as List? ?? const [])) anzeigeName((b as Map)['name'] as String)];
+        wo = 'NAS › ${kette.join(' › ')}';
       }
-      widget.geaendert?.call();
     } catch (f) {
       if (mounted) melden(context, f is ApiFehler ? f.meldung : tr('Das Bild liess sich nicht speichern.'));
+      return;
     } finally {
       if (mounted) setState(() => _beschaeftigt = false);
     }
+    if (!mounted) return;
+    final wahl = await _speichernFragen(wo, handy: handy, nurDatei: e.lokal == null && e.datei != null);
+    if (wahl == null || !mounted) return;
+    final ersetzen = wahl == 'ersetzen';
+
+    final basis = e.name.contains('.') ? e.name.substring(0, e.name.lastIndexOf('.')) : e.name;
+    final name = ersetzen ? '$basis.jpg' : '${basis}_bearbeitet.jpg';
+    setState(() => _beschaeftigt = true);
+    try {
+      if (handy) {
+        final alt = e.lokal;
+        final lat = alt?.latitude, lon = alt?.longitude;
+        final mitOrt = lat != null && lon != null && (lat != 0 || lon != 0);
+        Future<AssetEntity> speichern(String dateiname) async {
+          final g = await PhotoManager.editor.saveImage(
+            neu,
+            filename: dateiname,
+            title: dateiname,
+            relativePath: alt?.relativePath,
+            creationDate: alt?.createDateTime,
+            latitude: mitOrt ? lat : null,
+            longitude: mitOrt ? lon : null,
+          );
+          // Android liest die Datei nach dem Speichern neu ein und vergisst dabei manchmal das Datum:
+          // nochmals setzen, damit das Bild in der Zeitleiste neben dem Original bleibt.
+          if (alt == null) return g;
+          try {
+            return await PhotoManager.editor.android.updateCreationDate(entity: g, creationDate: alt.createDateTime);
+          } catch (_) {
+            return g;
+          }
+        }
+        if (ersetzen && alt != null) {
+          // Ab Android 11 zuerst das Original in den Papierkorb (Android fragt selbst, 30 Tage zurückholbar),
+          // damit die neue Version seinen Namen bekommt. Ältere Android: erst speichern, dann löschen.
+          Set<String>? weg;
+          try {
+            weg = (await PhotoManager.editor.android.moveToTrash([alt])).toSet();
+          } catch (_) {
+            weg = null;
+          }
+          if (weg == null) {
+            final gespeichert = await speichern(name);
+            weg = (await PhotoManager.editor.deleteWithIds([alt.id])).toSet();
+            if (weg.isEmpty) {
+              if (mounted) melden(context, tr('Das Original bleibt. Die bearbeitete Version liegt daneben: {wo}', {'wo': wo}));
+            } else {
+              await Speicher.gesichertVergessen(weg);
+              e.lokal = gespeichert;
+              e.gesichert = false;
+              if (mounted) melden(context, tr('Original ersetzt: {wo}', {'wo': wo}));
+            }
+          } else if (weg.isEmpty) {
+            // Löschen abgelehnt: dann wenigstens als Kopie behalten
+            await speichern('${basis}_bearbeitet.jpg');
+            if (mounted) melden(context, tr('Das Original bleibt. Die bearbeitete Version liegt daneben: {wo}', {'wo': wo}));
+          } else {
+            await Speicher.gesichertVergessen(weg);
+            try {
+              e.lokal = await speichern(name);
+            } catch (_) {
+              e.lokal = null;
+              if (mounted) melden(context, tr('Das Bild liess sich nicht speichern. Das Original liegt im Papierkorb des Handys.'));
+              _entfernenWennLeer(e);
+              return;
+            }
+            e.gesichert = false;
+            if (mounted) melden(context, tr('Original ersetzt: {wo}', {'wo': wo}));
+          }
+        } else {
+          await speichern(name);
+          if (mounted) melden(context, tr('Kopie gespeichert: {wo}', {'wo': wo}));
+        }
+      } else {
+        final temp = File('${(await getTemporaryDirectory()).path}/$name');
+        await temp.writeAsBytes(neu, flush: true);
+        // Zuerst das Original in den Papierkorb, damit die neue Version seinen Namen bekommt
+        if (ersetzen) await api.medienLoeschen([e.nas!.id]);
+        final hoch = await api.hochladen(ordnerId!, temp, name);
+        await temp.delete().catchError((_) => temp);
+        if (ersetzen) {
+          final id = hoch.id;
+          if (id != null) {
+            final j = await api.get('/medien/$id') as Map;
+            e.nas = Medium.aus((j['medium'] as Map).cast<String, dynamic>());
+          }
+          if (mounted) melden(context, tr('Original ersetzt: {wo}', {'wo': wo}));
+        } else {
+          if (mounted) melden(context, tr('Kopie gespeichert: {wo}', {'wo': wo}));
+        }
+      }
+      widget.geaendert?.call();
+    } catch (f) {
+      if (mounted) {
+        melden(
+          context,
+          ersetzen && !handy
+              ? tr('Das Bild liess sich nicht speichern. Das Original liegt im Papierkorb des NAS und lässt sich dort zurückholen.')
+              : (f is ApiFehler ? f.meldung : tr('Das Bild liess sich nicht speichern.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _beschaeftigt = false);
+    }
+  }
+
+  /// Nach dem Bearbeiten: Original ersetzen, Kopie anlegen oder verwerfen? Zeigt auch, wo gespeichert wird.
+  Future<String?> _speichernFragen(String wo, {required bool handy, required bool nurDatei}) {
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (d) => AlertDialog(
+        title: Text(tr('Wie speichern?')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(handy ? Icons.phone_android : Icons.dns_outlined, size: 18),
+                const SizedBox(width: 8),
+                Expanded(child: Text(wo, style: const TextStyle(fontWeight: FontWeight.w600))),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(handy
+                ? tr('Beim Ersetzen fragt Android, ob das Original weg darf. Es liegt danach 30 Tage im Papierkorb des Handys.')
+                : tr('Beim Ersetzen kommt das Original in den Papierkorb des NAS und lässt sich dort 30 Tage lang zurückholen.')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: Text(tr('Verwerfen'))),
+          if (!nurDatei) TextButton(onPressed: () => Navigator.pop(d, 'ersetzen'), child: Text(tr('Original ersetzen'))),
+          FilledButton(onPressed: () => Navigator.pop(d, 'kopie'), child: Text(tr('Als Kopie speichern'))),
+        ],
+      ),
+    );
   }
 
   /// Ist das Foto nirgends mehr, verschwindet es aus der Liste.
