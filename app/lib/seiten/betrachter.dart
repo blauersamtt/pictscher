@@ -355,17 +355,6 @@ class _BetrachterState extends State<Betrachter> {
                           ),
                           onPressed: _favorit,
                         ),
-                      if (!m.istVideo)
-                        IconButton(
-                          tooltip: tr('Bearbeiten'),
-                          icon: const Icon(Icons.tune_rounded),
-                          onPressed: _beschaeftigt ? null : () => _bearbeiten(m),
-                        ),
-                      IconButton(
-                        tooltip: tr('Teilen'),
-                        icon: const Icon(Icons.share_outlined),
-                        onPressed: _beschaeftigt ? null : _teilen,
-                      ),
                       PopupMenuButton<String>(
                         tooltip: tr('Mehr'),
                         onSelected: _aktion,
@@ -380,6 +369,25 @@ class _BetrachterState extends State<Betrachter> {
                             PopupMenuItem(value: 'nas', child: ListTile(leading: const Icon(Icons.delete_outline), title: Text(tr('Vom NAS löschen')))),
                         ],
                       ),
+                    ],
+                  )
+                : null,
+            // Wichtigste Aktionen unten in der Mitte, gut mit dem Daumen erreichbar
+            extendBody: true,
+            bottomNavigationBar: _leisten && !_dia
+                ? _UntereLeiste(
+                    knoepfe: [
+                      _LeistenKnopf(
+                        symbol: Icons.share_outlined,
+                        text: tr('Teilen'),
+                        onPressed: _beschaeftigt ? null : _teilen,
+                      ),
+                      if (!m.istVideo)
+                        _LeistenKnopf(
+                          symbol: Icons.tune_rounded,
+                          text: tr('Bearbeiten'),
+                          onPressed: _beschaeftigt ? null : () => _bearbeiten(m),
+                        ),
                     ],
                   )
                 : null,
@@ -411,6 +419,7 @@ class _BetrachterState extends State<Betrachter> {
                           eintrag: x,
                           aktiv: i == _index,
                           amEnde: i == _index && _dia ? _diaWeiter : null,
+                          abstandUnten: _leisten && !_dia ? 96 : 32,
                         )
                       : _Foto(
                           key: ValueKey(x.schluessel),
@@ -420,6 +429,71 @@ class _BetrachterState extends State<Betrachter> {
                 );
               },
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Halbdurchsichtige Leiste unten mit den Knöpfen in der Mitte.
+class _UntereLeiste extends StatelessWidget {
+  const _UntereLeiste({required this.knoepfe});
+  final List<Widget> knoepfe;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [Colors.black87, Colors.transparent],
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < knoepfe.length; i++) ...[
+                if (i > 0) const SizedBox(width: 40),
+                knoepfe[i],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Knopf mit Symbol und kurzer Beschriftung darunter.
+class _LeistenKnopf extends StatelessWidget {
+  const _LeistenKnopf({required this.symbol, required this.text, this.onPressed});
+  final IconData symbol;
+  final String text;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final farbe = onPressed == null ? Colors.white38 : Colors.white;
+    return Tooltip(
+      message: text,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(symbol, color: farbe, size: 26),
+              const SizedBox(height: 4),
+              Text(text, style: TextStyle(color: farbe, fontSize: 12, fontWeight: FontWeight.w500)),
+            ],
           ),
         ),
       ),
@@ -476,9 +550,12 @@ class _FotoState extends State<_Foto> {
 }
 
 class _Video extends StatefulWidget {
-  const _Video({super.key, required this.eintrag, required this.aktiv, this.amEnde});
+  const _Video({super.key, required this.eintrag, required this.aktiv, this.amEnde, this.abstandUnten = 32});
   final Eintrag eintrag;
   final bool aktiv;
+
+  /// Platz über der unteren Knopfleiste für die Zeitleiste des Videos.
+  final double abstandUnten;
 
   /// Wird gerufen, wenn das Video zu Ende gespielt hat (Diashow geht dann weiter).
   final VoidCallback? amEnde;
@@ -605,7 +682,7 @@ class _VideoState extends State<_Video> {
         Positioned(
           left: 16,
           right: 16,
-          bottom: 32,
+          bottom: widget.abstandUnten,
           child: SafeArea(
             child: Row(
               children: [
