@@ -422,6 +422,59 @@ class _BetrachterState extends State<Betrachter> {
     );
   }
 
+  /// Löschen-Knopf unten. Liegt das Foto auf dem Handy und auf dem NAS, wählt man, wo es weg soll.
+  Future<void> _loeschen() async {
+    final e = _aktuell;
+    if (e.lokal == null || e.nas == null) {
+      return _aktion(e.lokal != null ? 'handy' : 'nas');
+    }
+    final wo = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (b) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(tr('Wo löschen?'), style: Theme.of(b).textTheme.titleMedium),
+            ),
+            ListTile(
+              leading: const Icon(Icons.phone_android),
+              title: Text(tr('Nur vom Handy')),
+              subtitle: Text(tr('Auf dem NAS bleibt es gesichert.')),
+              onTap: () => Navigator.pop(b, 'handy'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.dns_outlined),
+              title: Text(tr('Nur vom NAS')),
+              subtitle: Text(tr('Auf dem Handy bleibt es.')),
+              onTap: () => Navigator.pop(b, 'nas'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_forever_outlined, color: Colors.redAccent),
+              title: Text(tr('Vom Handy und vom NAS'), style: const TextStyle(color: Colors.redAccent)),
+              subtitle: Text(tr('Beides kommt in den Papierkorb und lässt sich 30 Tage lang zurückholen.')),
+              onTap: () => Navigator.pop(b, 'beide'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (wo == null || !mounted) return;
+    if (wo != 'beide') return _aktion(wo);
+    // Beide Orte: Android fragt fürs Handy selbst nach, die Auswahl oben war die Bestätigung fürs NAS
+    final weg = await handyLoeschen([e.lokal!]);
+    if (weg.isEmpty || !mounted) return;
+    await Speicher.gesichertVergessen(weg);
+    e.lokal = null;
+    e.gesichert = false;
+    if (!mounted) return;
+    if (await versuchen(context, () => apiVon(context).medienLoeschen([e.nas!.id]))) e.nas = null;
+    _entfernenWennLeer(e);
+  }
+
   /// Ist das Foto nirgends mehr, verschwindet es aus der Liste.
   void _entfernenWennLeer(Eintrag e) {
     if (e.lokal == null && e.nas == null && e.datei == null) {
@@ -527,6 +580,12 @@ class _BetrachterState extends State<Betrachter> {
                           symbol: Icons.tune_rounded,
                           text: tr('Bearbeiten'),
                           onPressed: _beschaeftigt ? null : () => _bearbeiten(m),
+                        ),
+                      if (m.lokal != null || m.nas != null)
+                        _LeistenKnopf(
+                          symbol: Icons.delete_outline,
+                          text: tr('Löschen'),
+                          onPressed: _beschaeftigt ? null : _loeschen,
                         ),
                     ],
                   )
