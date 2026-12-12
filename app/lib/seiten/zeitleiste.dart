@@ -6,10 +6,13 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
 import '../galerie/eintrag.dart';
+import '../darstellung.dart';
 import '../galerie/handy.dart';
+import '../galerie/handy_alben.dart';
 import '../galerie/zusammenfuehren.dart';
 import '../modelle.dart';
 import '../speicher.dart';
@@ -32,6 +35,10 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
   Set<String> _gesichert = {};
   final _scroll = ScrollController();
   Timer? _aenderung;
+
+  /// Was oben gewählt ist: 'alle' (Handy und NAS), 'nas', 'handy' oder 'album:' plus Kennung.
+  String _quelle = 'alle';
+  String _quelleName = '';
 
   @override
   void initState() {
@@ -69,7 +76,16 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
 
   Future<void> _neu({bool fragen = false}) async {
     final api = apiVon(context);
-    final handy = await handyRecht(fragen: fragen);
+    final handyErlaubt = await handyRecht(fragen: fragen);
+    final prefs = await SharedPreferences.getInstance();
+    var quelle = prefs.getString('fotosQuelle') ?? 'alle';
+    AssetPathEntity? album;
+    if (quelle.startsWith('album:')) {
+      album = handyErlaubt ? await _albumSuchen(quelle.substring(6)) : null;
+      if (album == null) quelle = 'alle'; // Album gibt es nicht mehr
+    }
+    final handy = handyErlaubt && quelle != 'nas';
+    final mitNas = quelle == 'alle' || quelle == 'nas';
     if (handy && !_handy) {
       PhotoManager.addChangeCallback(_handyGeaendert);
       PhotoManager.startChangeNotify();
@@ -79,9 +95,9 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
     Medium? letztes;
     var nasEnde = false;
     final z = Zusammenfuehrer<AssetEntity, Medium>(
-      lokalLaden: handy ? handySeiten() : () async => const [],
+      lokalLaden: handy ? handySeiten(album: album) : () async => const [],
       nasLaden: () async {
-        if (nasEnde) return const [];
+        if (nasEnde || !mitNas) return const [];
         if (api.basis == null && await api.verbindungFinden() == null) {
           throw ApiFehler(tr('Der Server ist gerade nicht erreichbar.'), code: 'offline');
         }
@@ -101,6 +117,8 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
     if (!mounted) return;
     setState(() {
       _handy = handy;
+      _quelle = quelle;
+      _quelleName = album == null ? '' : albumName(album);
       _gesichert = gesichert;
       _z = z;
       _uebernommen = 0;
@@ -108,6 +126,71 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
     });
     await _weiter();
   }
+
+  Future<AssetPathEntity?> _albumSuchen(String id) async {
+    for (final a in await handyAlben()) {
+      if (a.album.id == id) return a.album;
+    }
+    return null;
+  }
+
+  String get _titel => switch (_quelle) {
+        'nas' => tr('Auf dem NAS'),
+        'handy' => tr('Auf dem Handy'),
+        'alle' => tr('Alle Fotos'),
+        _ => _quelleName,
+      };
+
+  /// Unten aufgehende Liste: Alle Fotos, nur NAS, nur Handy oder ein einzelnes Handy-Album.
+  Future<void> _quelleWaehlen() async {
+    final alben = await handyRecht() ? await handyAlben() : <({AssetPathEntity album, int anzahl})>[];
+    // Die Kamera zuerst, dann die grössten Alben
+    alben.sort((x, y) => (_istKamera(y.album) ? 1 : 0) - (_istKamera(x.album) ? 1 : 0));
+    if (!mounted) return;
+    final wahl = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) {
+        final t = Theme.of(context);
+        Widget eintrag(String wert, Widget bild, String titel, [String? unter]) => ListTile(
+              leading: SizedBox.square(dimension: 48, child: bild),
+              title: Text(titel, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: unter == null ? null : Text(unter),
+              trailing: _quelle == wert ? Icon(Icons.check_rounded, color: t.colorScheme.primary) : null,
+              onTap: () => Navigator.pop(context, wert),
+            );
+        Widget symbol(IconData i) => DecoratedBox(
+              decoration: BoxDecoration(color: t.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(12)),
+              child: Icon(i),
+            );
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          maxChildSize: 0.92,
+          builder: (context, scroll) => ListView(controller: scroll, children: [
+            eintrag('alle', symbol(Icons.photo_library_outlined), tr('Alle Fotos'), tr('Handy und NAS zusammen')),
+            eintrag('nas', symbol(Icons.dns_outlined), tr('Auf dem NAS')),
+            if (alben.isNotEmpty) eintrag('handy', symbol(Icons.phone_android), tr('Auf dem Handy'), tr('Alle Alben')),
+            if (alben.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                child: Text(tr('Handy-Alben'), style: t.textTheme.titleSmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+              ),
+            for (final a in alben)
+              eintrag('album:${a.album.id}', ClipRRect(borderRadius: BorderRadius.circular(12), child: AlbumBild(album: a.album)),
+                  albumName(a.album), '${a.anzahl}'),
+          ]),
+        );
+      },
+    );
+    if (wahl == null || wahl == _quelle) return;
+    await (await SharedPreferences.getInstance()).setString('fotosQuelle', wahl);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    await _neu();
+  }
+
+  static bool _istKamera(AssetPathEntity a) => RegExp(r'^(camera|kamera|dcim)$', caseSensitive: false).hasMatch(a.name.trim());
 
   Future<void> _weiter() async {
     final z = _z;
@@ -136,8 +219,9 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
     });
   }
 
-  void _oeffnen(Eintrag e) {
-    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
+  void _oeffnen(Eintrag e, BuildContext kachel) {
+    Navigator.of(context, rootNavigator: true).push(TrichterRoute(
+      kachel: kachel,
       builder: (_) => Betrachter(
         eintraege: _eintraege,
         start: _eintraege.indexOf(e),
@@ -159,7 +243,7 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
     final offline = z?.nasFehler != null;
     final fertig = z?.fertig ?? false;
     final hinweise = <Widget>[
-      if (!_handy && z != null)
+      if (!_handy && z != null && _quelle == 'alle')
         _Hinweis(
           icon: Icons.phone_android,
           text: tr('Auch die Fotos auf diesem Handy hier zeigen?'),
@@ -178,7 +262,24 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
         ),
     ];
     return Scaffold(
-      appBar: AppBar(title: Text(tr('Fotos'))),
+      appBar: AppBar(
+        title: Semantics(
+          button: true,
+          label: tr('Auswahl ändern'),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: _quelleWaehlen,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(child: Text(_titel, overflow: TextOverflow.ellipsis)),
+                const SizedBox(width: 2),
+                const Icon(Icons.keyboard_arrow_down_rounded),
+              ]),
+            ),
+          ),
+        ),
+      ),
       body: z == null || (_eintraege.isEmpty && !fertig)
           ? Column(children: [...hinweise, const Expanded(child: Center(child: CircularProgressIndicator()))])
           : RefreshIndicator(
@@ -208,7 +309,7 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
                     sliver: SliverGrid.builder(
                       // Handy: 4 Spalten; Tablet und Fernseher: so viele, dass jede Kachel etwa 200 Punkte breit ist
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: math.max(4, MediaQuery.sizeOf(context).width ~/ 200),
+                          crossAxisCount: math.max(rasterSpalten.value, MediaQuery.sizeOf(context).width ~/ 200),
                           mainAxisSpacing: 3,
                           crossAxisSpacing: 3),
                       itemCount: g.value.length,
@@ -218,7 +319,7 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
                           key: ValueKey(e.schluessel),
                           eintrag: e,
                           zeigeOrt: _handy,
-                          onTap: () => _oeffnen(e),
+                          onTap: () => _oeffnen(e, context),
                         );
                       },
                     ),

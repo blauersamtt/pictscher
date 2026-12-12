@@ -1,18 +1,18 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { t } from '../lib/sprache.svelte';
+	import Zeitleiste from '../lib/Zeitleiste.svelte';
 	import { zustand } from '../lib/zustand.svelte';
 
-	// Startseite = Ordneransicht: direkt in den ersten Bereich (normalerweise "Meine Fotos")
-	$effect(() => {
-		const erster = zustand.bereiche[0];
-		if (erster) goto(`/ordner/${erster.ordnerId}`, { replaceState: true });
-	});
+	// Startseite = Zeitleiste: alle Fotos, die ich sehen darf, neueste zuerst. «Meine Fotos» bleibt in der Seitenleiste.
 </script>
+
+<svelte:head><title>{t('Zeitleiste')} · pictscher</title></svelte:head>
 
 {#if !zustand.bereiche.length}
 	<main style="padding: 48px">
 		<h1>{t('Willkommen')}</h1>
 		<p class="leise">{t('Für dich ist noch kein Bereich freigegeben. Frag die Person, die Pictscher eingerichtet hat.')}</p>
 	</main>
+{:else}
+	<Zeitleiste />
 {/if}
