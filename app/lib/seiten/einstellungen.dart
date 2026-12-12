@@ -1,4 +1,4 @@
-// «Mehr»: Profil, Server, Darstellung, Sprache, Speicher, Über Pictscher, Abmelden.
+// «Mehr»: Profil, Server, Darstellung, Sprache, Speicher (Wann sichern, Platz freigeben), Über Pictscher, Abmelden.
 // Aufbau wie die Einstellungen in Apple Fotos: gruppierte Karten mit farbigen Symbolen.
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +10,7 @@ import '../galerie/handy.dart' show linkOeffnen;
 import '../main.dart';
 import '../sprache.dart';
 import '../ui.dart';
+import 'backup.dart';
 
 String _groesse(int bytes) {
   const e = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -201,8 +202,21 @@ class _EinstellungenSeiteState extends State<EinstellungenSeite> {
         EinstellGruppe(
           titel: tr('Speicher'),
           fuss: tr(
-              'Vorschaubilder vom NAS werden auf dem Handy zwischengespeichert, damit alles schnell lädt. Deine Fotos sind davon nicht betroffen.'),
+              '«Platz freigeben» entfernt Fotos vom Handy, die nachweislich sicher auf dem NAS liegen. «Zwischenspeicher leeren» löscht nur Vorschaubilder.'),
           kinder: [
+            EinstellZeile(
+              symbol: Icons.schedule,
+              farbe: Plaettchen.blau,
+              titel: tr('Wann sichern'),
+              onTap: () => _oeffnen(const WannSichernSeite()),
+            ),
+            EinstellZeile(
+              symbol: Icons.phone_android,
+              farbe: Plaettchen.gruen,
+              titel: tr('Platz freigeben'),
+              onTap: () => platzFreigeben(context),
+              pfeil: false,
+            ),
             EinstellZeile(
               symbol: Icons.cleaning_services_outlined,
               farbe: Plaettchen.tuerkis,
