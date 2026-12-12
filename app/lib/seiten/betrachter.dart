@@ -609,6 +609,8 @@ class _BetrachterState extends State<Betrachter> {
               itemBuilder: (context, i) {
                 final x = widget.eintraege[i];
                 return GestureDetector(
+                  // Auch Tipper auf die schwarze Fläche neben dem Video zählen
+                  behavior: HitTestBehavior.opaque,
                   onTap: () => _dia
                       ? _diaBeenden()
                       : setState(() => _leisten = !_leisten),
@@ -619,6 +621,8 @@ class _BetrachterState extends State<Betrachter> {
                           aktiv: i == _index,
                           amEnde: i == _index && _dia ? _diaWeiter : null,
                           abstandUnten: _leisten && !_dia ? 96 : 32,
+                          steuerung: _leisten && !_dia,
+                          ausblenden: _dia ? null : () => setState(() => _leisten = false),
                         )
                       : _Foto(
                           key: ValueKey(x.schluessel),
@@ -749,9 +753,23 @@ class _FotoState extends State<_Foto> {
 }
 
 class _Video extends StatefulWidget {
-  const _Video({super.key, required this.eintrag, required this.aktiv, this.amEnde, this.abstandUnten = 32});
+  const _Video({
+    super.key,
+    required this.eintrag,
+    required this.aktiv,
+    this.amEnde,
+    this.abstandUnten = 32,
+    this.steuerung = true,
+    this.ausblenden,
+  });
   final Eintrag eintrag;
   final bool aktiv;
+
+  /// Leisten sind eingeblendet: dann auch Knopf und Zeitleiste zeigen.
+  final bool steuerung;
+
+  /// Blendet die Leisten aus, wenn das Video ein paar Sekunden läuft.
+  final VoidCallback? ausblenden;
 
   /// Platz über der unteren Knopfleiste für die Zeitleiste des Videos.
   final double abstandUnten;
@@ -769,6 +787,21 @@ class _VideoState extends State<_Video> {
   bool _gemeldet = false;
 
   bool _gestartet = false;
+  bool _spielteVorher = false;
+  Timer? _uhr;
+
+  /// Läuft das Video und sind die Leisten sichtbar, nach 3 Sekunden ausblenden.
+  void _ausblendenPlanen() {
+    _uhr?.cancel();
+    final s = _spieler;
+    if (s == null || !widget.aktiv || !widget.steuerung || widget.ausblenden == null) return;
+    if (!s.value.isPlaying) return;
+    _uhr = Timer(const Duration(seconds: 3), () {
+      if (mounted && widget.aktiv && widget.steuerung && _spieler?.value.isPlaying == true) {
+        widget.ausblenden?.call();
+      }
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -803,6 +836,10 @@ class _VideoState extends State<_Video> {
       if (!mounted) return;
       setState(() {});
       final w = s.value;
+      if (w.isPlaying != _spielteVorher) {
+        _spielteVorher = w.isPlaying;
+        _ausblendenPlanen();
+      }
       if (w.isInitialized && !w.isPlaying && w.duration > Duration.zero && w.position >= w.duration && !_gemeldet) {
         _gemeldet = true;
         widget.amEnde?.call();
@@ -829,10 +866,12 @@ class _VideoState extends State<_Video> {
         _spieler!.play();
       }
     }
+    if (widget.steuerung != alt.steuerung || widget.aktiv != alt.aktiv) _ausblendenPlanen();
   }
 
   @override
   void dispose() {
+    _uhr?.cancel();
     _spieler?.dispose();
     super.dispose();
   }
@@ -854,6 +893,8 @@ class _VideoState extends State<_Video> {
         ],
       );
     }
+    // Beim Abspielen verschwinden Knopf und Zeitleiste mit den Leisten
+    final sichtbar = widget.steuerung || !s.value.isPlaying;
     return Stack(
       children: [
         Center(
@@ -864,7 +905,9 @@ class _VideoState extends State<_Video> {
         ),
         Positioned.fill(
           child: Center(
-            child: IconButton.filledTonal(
+            child: _Einblenden(
+              sichtbar: sichtbar,
+              child: IconButton.filledTonal(
               iconSize: 40,
               icon: Icon(s.value.isPlaying ? Icons.pause : Icons.play_arrow),
               onPressed: () async {
@@ -875,6 +918,7 @@ class _VideoState extends State<_Video> {
                 }
                 await s.play();
               },
+              ),
             ),
           ),
         ),
@@ -882,7 +926,9 @@ class _VideoState extends State<_Video> {
           left: 16,
           right: 16,
           bottom: widget.abstandUnten,
-          child: SafeArea(
+          child: _Einblenden(
+            sichtbar: sichtbar,
+            child: SafeArea(
             child: Row(
               children: [
                 Text(
@@ -904,9 +950,29 @@ class _VideoState extends State<_Video> {
                 ),
               ],
             ),
+            ),
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Blendet sanft ein und aus; unsichtbar lässt es Tipper durch.
+class _Einblenden extends StatelessWidget {
+  const _Einblenden({required this.sichtbar, required this.child});
+  final bool sichtbar;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: !sichtbar,
+      child: AnimatedOpacity(
+        opacity: sichtbar ? 1 : 0,
+        duration: const Duration(milliseconds: 250),
+        child: child,
+      ),
     );
   }
 }

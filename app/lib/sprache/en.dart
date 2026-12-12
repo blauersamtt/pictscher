@@ -123,8 +123,6 @@ const en = <String, String>{
   '«Beim Laden»: nur wenn das Handy am Ladekabel hängt. So schonst du Akku und Datenvolumen.':
       "“While charging”: only when the phone is plugged in. Saves battery and mobile data.",
   'Speicher': "Storage",
-  'Entfernt Fotos vom Handy, die nachweislich sicher auf dem NAS liegen.':
-      "Removes photos from the phone that are verified to be safe on the NAS.",
   'gerade eben': "just now",
   'vor {n} Min.': "{n} min ago",
   'vor {n} Std.': "{n} h ago",
@@ -245,7 +243,7 @@ const en = <String, String>{
   'Update verfügbar': "Update available",
   'Verbindung': "Connection",
   'Version {v}: in Unraid beim Container auf «Update» tippen.': "Version {v}: tap «Update» on the container in Unraid.",
-  'Vorschaubilder vom NAS werden auf dem Handy zwischengespeichert, damit alles schnell lädt. Deine Fotos sind davon nicht betroffen.': "Thumbnails from the NAS are cached on the phone so everything loads quickly. Your photos are not affected.",
+  '«Platz freigeben» entfernt Fotos vom Handy, die nachweislich sicher auf dem NAS liegen. «Zwischenspeicher leeren» löscht nur Vorschaubilder.': '"Free up space" removes photos from the phone that are verifiably safe on the NAS. "Clear cache" only deletes thumbnails.',
   'Wie Handy': "Like phone",
   'Wie das Handy eingestellt ist': "Follows your phone settings",
   'Wird gerade benutzt': "In use",
