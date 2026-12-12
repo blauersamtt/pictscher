@@ -159,14 +159,17 @@ class BildMaler extends CustomPainter {
     if (staerke == 0) return;
     final farbe = staerke > 0 ? Colors.black : Colors.white;
     final hoechstens = staerke > 0 ? staerke * 0.75 : -staerke * 0.6;
-    final stopps = [0.0, 0.35, 0.5, 0.65, 0.8, 1.0];
-    // Kreis im Quadrat, dann auf die Bildform gestreckt; Radius bis in die Ecke (wie im Endbild)
+    // Viele Stopps, damit der weiche Verlauf keine sichtbaren Stufen bekommt
+    final stopps = [for (var i = 0; i <= 20; i++) i / 20];
+    // Kreis im Quadrat, dann auf die Bildform gestreckt; Radius bis in die Ecke (wie im Endbild).
+    // Nach dem Strecken ist das Bild im Quadrat r.width × r.width, also genau dieses füllen.
     c.save();
+    c.clipRect(r);
     c.translate(r.center.dx, r.center.dy);
     c.scale(1, r.height / r.width);
     final radius = r.width / 2 * math.sqrt2;
     c.drawRect(
-      Rect.fromCenter(center: Offset.zero, width: r.width, height: r.width * r.width / r.height + 2),
+      Rect.fromCenter(center: Offset.zero, width: r.width + 2, height: r.width + 2),
       Paint()
         ..shader = RadialGradient(
           colors: [for (final s in stopps) farbe.withValues(alpha: hoechstens * vignettenAnteil(s))],
