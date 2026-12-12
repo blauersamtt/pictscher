@@ -353,4 +353,11 @@ const en = <String, String>{
   'Beim Ersetzen kommt das Original in den Papierkorb des NAS und lässt sich dort 30 Tage lang zurückholen.': "When replacing, the original goes to the NAS trash and can be restored there for 30 days.",
   'Das Bild liess sich nicht speichern. Das Original liegt im Papierkorb des NAS und lässt sich dort zurückholen.': "The picture could not be saved. The original is in the NAS trash and can be restored there.",
   'Das Bild liess sich nicht speichern. Das Original liegt im Papierkorb des Handys.': "The picture could not be saved. The original is in the phone’s trash.",
+  'Wo löschen?': "Delete where?",
+  'Nur vom Handy': "Only from the phone",
+  'Auf dem NAS bleibt es gesichert.': "It stays backed up on the NAS.",
+  'Nur vom NAS': "Only from the NAS",
+  'Auf dem Handy bleibt es.': "It stays on the phone.",
+  'Vom Handy und vom NAS': "From the phone and the NAS",
+  'Beides kommt in den Papierkorb und lässt sich 30 Tage lang zurückholen.': "Both go to the trash and can be restored for 30 days.",
 };
