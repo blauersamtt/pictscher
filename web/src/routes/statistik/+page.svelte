@@ -168,7 +168,7 @@
 
 			<Infokarte kicker={t('Personen')} stimmung="blau">
 				<Punktzahl text={zahl(s.leute)} />
-				<p class="leise">{s.leute ? t('Erkannte Personen auf deinen Fotos.') : t('Noch niemand erkannt. Das macht die KI, wenn sie eingerichtet ist.')}</p>
+				<p class="leise">{s.leute ? t('Erkannte Personen auf deinen Fotos.') : t('Noch niemand erkannt. Pictscher sucht Gesichter im Hintergrund.')}</p>
 				<a class="knopf" href="/leute">{t('Personen ansehen')}</a>
 			</Infokarte>
 

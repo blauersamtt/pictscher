@@ -50,7 +50,7 @@ The script asks for your photo folder, creates [`docker-compose.yml`](docker/doc
 
 **Unraid:** step-by-step guide in [`docs/UNRAID.md`](docs/UNRAID.md) (German), templates in [`docker/unraid/`](docker/unraid/).
 
-**AI:** Faces, search in plain words and text in images are handled by the extra container `pictscher-ki` (already included in the compose file). It downloads about 1 GB of models on first start and needs no internet after that. With an Nvidia graphics card, use the image `pictscher-ki:latest-gpu`. Several AI addresses in `PZ_KI_URL` (comma-separated) let a stronger PC help out: when it's on, it does the work, otherwise the NAS does.
+**AI:** Pictscher recognizes faces on its own, even without AI (it downloads about 40 MB of models once). Search in plain words, text in images and more accurate face recognition (including small faces in group photos) are handled by the extra container `pictscher-ki` (already included in the compose file). It downloads about 1 GB of models on first start and needs no internet after that. With an Nvidia graphics card, use the image `pictscher-ki:latest-gpu`. Several AI addresses in `PZ_KI_URL` (comma-separated) let a stronger PC help out: when it's on, it does the work, otherwise the NAS does.
 
 **Security:** `install.sh` creates a random `PZ_KI_SCHLUESSEL` so only Pictscher can use the AI; set the same key in both containers if you install by hand (Unraid: field *KI-Schlüssel*). If the first setup is opened from outside the home network or through a proxy, Pictscher asks for a one-time setup code shown in the server log (`docker logs pictscher`). Uploads are limited to `PZ_MAX_DATEI_GB` (default 20) per file.
 

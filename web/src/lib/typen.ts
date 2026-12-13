@@ -55,6 +55,10 @@ export interface KiStand {
 	leute: number;
 	proMinute: number;
 	orte: boolean;
+	/** Gesichter erkennt der Server auch ohne KI-Dienst. */
+	gesichterOhneKi?: boolean;
+	gesichterOffen: number;
+	rechnetSelbst?: boolean;
 	dienste?: string[];
 	aktiverDienst?: string | null;
 	version?: string | null;
