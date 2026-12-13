@@ -2,10 +2,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 
 /**
- * Was verbraucht Pictscher gerade? Prozessor und Arbeitsspeicher, aufgeteilt nach Prozessen im Container
+ * Was verbraucht Pictscher gerade? Prozessor und Arbeitsspeicher, aufgeteilt nach Prozessen
  * (Server, ffmpeg, exiftool …), dazu Grenzen des Containers und Last des ganzen NAS.
  *
- * Unter Linux kommen die Zahlen aus /proc (alle Prozesse im Container), sonst nur vom Server-Prozess selbst.
+ * Unter Linux kommen die Zahlen aus /proc: der Server-Prozess und alles, was er gestartet hat (auch über
+ * Zwischenstufen). Fremde Prozesse zählen nicht mit, auch wenn sie sichtbar sind (etwa ohne eigenen
+ * Container oder mit --pid=host). Sonst (Windows, macOS) nur der Server-Prozess selbst.
  * Die Prozessorlast ist ein Durchschnitt seit der letzten Messung (erste Messung: über 0.5 Sekunden).
  */
 
@@ -55,6 +57,7 @@ async function lesen(datei: string): Promise<string | null> {
 
 interface Roh {
   pid: number;
+  eltern: number;
   name: string;
   befehl: string;
   ticks: number;
@@ -69,10 +72,11 @@ async function prozessLesen(pid: number): Promise<Roh | null> {
   const zu = stat.lastIndexOf(')');
   const name = stat.slice(stat.indexOf('(') + 1, zu);
   const felder = stat.slice(zu + 2).split(' ');
+  const eltern = Number(felder[1]);
   const ticks = Number(felder[11]) + Number(felder[12]); // utime + stime
   const start = Number(felder[19]);
   const rss = /VmRSS:\s+(\d+) kB/.exec(status);
-  return { pid, name, befehl: (befehl ?? '').replaceAll('\0', ' '), ticks, start, bytes: rss ? Number(rss[1]) * 1024 : 0 };
+  return { pid, eltern, name, befehl: (befehl ?? '').replaceAll('\0', ' '), ticks, start, bytes: rss ? Number(rss[1]) * 1024 : 0 };
 }
 
 async function alleLesen(): Promise<Roh[]> {
@@ -83,7 +87,25 @@ async function alleLesen(): Promise<Roh[]> {
     return [];
   }
   const pids = eintraege.filter((e) => /^\d+$/.test(e)).map(Number);
-  return (await Promise.all(pids.map(prozessLesen))).filter((p): p is Roh => p !== null && p.bytes > 0);
+  const alle = (await Promise.all(pids.map(prozessLesen))).filter((p): p is Roh => p !== null);
+  return nurEigene(alle, process.pid).filter((p) => p.bytes > 0);
+}
+
+/** Der Prozess `wurzel` und alle seine Nachkommen. */
+export function nurEigene<T extends { pid: number; eltern: number }>(alle: T[], wurzel: number): T[] {
+  const kinder = new Map<number, T[]>();
+  for (const p of alle) kinder.set(p.eltern, [...(kinder.get(p.eltern) ?? []), p]);
+  const ergebnis: T[] = [];
+  const offen = alle.filter((p) => p.pid === wurzel);
+  const gesehen = new Set<number>();
+  while (offen.length) {
+    const p = offen.pop()!;
+    if (gesehen.has(p.pid)) continue;
+    gesehen.add(p.pid);
+    ergebnis.push(p);
+    offen.push(...(kinder.get(p.pid) ?? []));
+  }
+  return ergebnis;
 }
 
 export function artVon(name: string, befehl: string): Prozess['art'] {
@@ -149,7 +171,7 @@ export async function verbrauchMessen(): Promise<Verbrauch> {
       const vorher = letzteProbe!.ticks.get(p.pid) ?? p.ticks;
       return {
         pid: p.pid,
-        art: artVon(p.name, p.befehl),
+        art: p.pid === process.pid ? 'server' : artVon(p.name, p.befehl),
         name: p.name,
         cpu: runden((((p.ticks - vorher) / TICKS) / sekunden) * 100),
         bytes: p.bytes,
