@@ -5,7 +5,7 @@ import { sql } from 'kysely';
 import { db, type Benutzer, type Bibliothek, type BibliothekArt } from '../db/db.js';
 import { einreihen } from '../jobs/warteschlange.js';
 import { konflikt, ungueltig, verboten } from '../lib/fehler.js';
-import { absolut, nameGueltig } from '../lib/pfad.js';
+import { absolut, nameGueltig, wirdIgnoriert } from '../lib/pfad.js';
 import { passwortGenug, passwortHashen } from '../auth/anmeldung.js';
 import { BEARBEITEN, ordnerMitRecht } from './rechte.js';
 import { ordnerSicherstellen } from './scanner.js';
@@ -53,7 +53,26 @@ async function externerPfadErlaubt(pfad: string): Promise<void> {
   }
 }
 
-export async function bibliothekAnlegen(werte: { name: string; pfad: string; art: BibliothekArt; besitzerId: string | null; nurLesen?: boolean }): Promise<Bibliothek> {
+/**
+ * Zählt, wie oft Pictscher gerade selbst einen Hauptordner anlegt oder umbenennt. Solange das läuft,
+ * sucht [hauptordnerEntdecken] nicht: sonst sähe es den Ordner, bevor er in der Datenbank steht.
+ */
+let eigeneArbeit = 0;
+
+async function alsEigeneArbeit<T>(fn: () => Promise<T>): Promise<T> {
+  eigeneArbeit++;
+  try {
+    return await fn();
+  } finally {
+    eigeneArbeit--;
+  }
+}
+
+export function bibliothekAnlegen(werte: { name: string; pfad: string; art: BibliothekArt; besitzerId: string | null; nurLesen?: boolean }): Promise<Bibliothek> {
+  return werte.art === 'extern' ? bibliothekEintragen(werte) : alsEigeneArbeit(() => bibliothekEintragen(werte));
+}
+
+async function bibliothekEintragen(werte: { name: string; pfad: string; art: BibliothekArt; besitzerId: string | null; nurLesen?: boolean }): Promise<Bibliothek> {
   let pfad = path.resolve(werte.pfad);
   if (werte.art === 'extern') {
     const st = await fs.stat(pfad).catch(() => null);
@@ -93,6 +112,48 @@ export async function familieSicherstellen(): Promise<Bibliothek> {
 /** Diese Namen braucht Pictscher selbst direkt in der Bibliothek. */
 const RESERVIERT = new Set(['benutzer', 'familie', 'backup']);
 
+let entdeckenLaeuft = false;
+
+/**
+ * Findet Ordner, die jemand direkt auf dem NAS neben «Familie» angelegt hat (z. B. über die Freigabe im Explorer),
+ * und trägt sie als Hauptordner ein. Admins sehen sie sofort, alle anderen erst nach einer Freigabe.
+ * Gibt die Namen der neuen Hauptordner zurück.
+ */
+export async function hauptordnerEntdecken(): Promise<string[]> {
+  if (entdeckenLaeuft || eigeneArbeit > 0) return [];
+  entdeckenLaeuft = true;
+  try {
+    const eintraege = await fs.readdir(config.bibliothekPfad, { withFileTypes: true }).catch(() => []);
+    const bibs = await db.selectFrom('bibliothek').select(['name', 'pfad', 'art']).execute();
+    // Hat Pictscher währenddessen selbst etwas angelegt oder umbenannt, beim nächsten Mal weitersuchen
+    if (eigeneArbeit > 0) return [];
+    const pfade = new Set(bibs.map((b) => b.pfad));
+    const namen = new Set(bibs.filter((b) => b.art !== 'extern' && b.art !== 'benutzer').map((b) => b.name.normalize('NFC').toLowerCase()));
+    const neu: string[] = [];
+    for (const e of eintraege) {
+      if (!e.isDirectory() || wirdIgnoriert(e.name)) continue;
+      let name: string;
+      try {
+        name = nameGueltig(e.name);
+      } catch {
+        continue;
+      }
+      const pfad = path.join(config.bibliothekPfad, e.name);
+      if (name !== e.name.normalize('NFC') || RESERVIERT.has(name.toLowerCase()) || pfade.has(pfad) || namen.has(name.toLowerCase())) continue;
+      try {
+        await bibliothekEintragen({ name, pfad, art: 'gemeinsam', besitzerId: null });
+        namen.add(name.toLowerCase());
+        neu.push(name);
+      } catch (fehler) {
+        log(`Neuer Ordner «${name}» konnte nicht übernommen werden`, fehler);
+      }
+    }
+    return neu;
+  } finally {
+    entdeckenLaeuft = false;
+  }
+}
+
 /**
  * Neuer Hauptordner direkt in der Bibliothek (neben «Familie»). Wer ihn anlegt, darf alles darin;
  * mit [fuerAlle] bekommen auch alle anderen Personen Zugriff.
@@ -113,7 +174,11 @@ export async function hauptordnerAnlegen(b: Benutzer, roh: string, fuerAlle: boo
 }
 
 /** Entfernt einen selbst angelegten Hauptordner, aber nur wenn er leer ist. */
-export async function hauptordnerEntfernen(b: Benutzer, ordnerId: string): Promise<void> {
+export function hauptordnerEntfernen(b: Benutzer, ordnerId: string): Promise<void> {
+  return alsEigeneArbeit(() => entfernen(b, ordnerId));
+}
+
+async function entfernen(b: Benutzer, ordnerId: string): Promise<void> {
   const o = await ordnerMitRecht(b, ordnerId, BEARBEITEN);
   if (o.rel_pfad !== '' || o.bib.art !== 'gemeinsam') throw ungueltig('Nur selbst angelegte Hauptordner lassen sich so entfernen.');
   const inhalt = await fs.readdir(o.bib.pfad).catch(() => []);
@@ -127,7 +192,11 @@ export async function hauptordnerEntfernen(b: Benutzer, ordnerId: string): Promi
  * Benennt einen Hauptordner um (selbst angelegte und «Familie»): der echte Ordner auf dem NAS
  * bekommt den neuen Namen, Fotos, Freigaben und Gesichter bleiben, weil alles relativ gespeichert ist.
  */
-export async function hauptordnerUmbenennen(bib: Bibliothek, wurzelId: string, roh: string): Promise<void> {
+export function hauptordnerUmbenennen(bib: Bibliothek, wurzelId: string, roh: string): Promise<void> {
+  return alsEigeneArbeit(() => umbenennen(bib, wurzelId, roh));
+}
+
+async function umbenennen(bib: Bibliothek, wurzelId: string, roh: string): Promise<void> {
   if (bib.art !== 'gemeinsam' && bib.art !== 'familie') throw ungueltig('Diesen Ordner kann man nicht umbenennen.');
   const name = nameGueltig(roh);
   if (name === bib.name) return;
