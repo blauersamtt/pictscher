@@ -20,7 +20,7 @@
 	$effect(() => {
 		laden();
 		const uhr = setInterval(() => {
-			if (stand?.offen) laden();
+			if (stand && (stand.eingerichtet ? stand.offen : stand.gesichterOffen)) laden();
 		}, 5000);
 		return () => clearInterval(uhr);
 	});
@@ -54,16 +54,33 @@
 	{#if !stand}
 		<p class="leise">{t('Lädt …')}</p>
 	{:else if !stand.eingerichtet}
+		<p>
+			{#if !stand.an}
+				<b>{t('Ausgeschaltet.')}</b>
+			{:else if stand.gesichterOffen}
+				{t('Sucht Gesichter in deinen Fotos: noch {n} offen.', { n: zahl(stand.gesichterOffen) })}
+			{:else}
+				{t('Gesichter in allen Fotos gesucht.')}
+			{/if}
+			<span class="leise"> {t('{personen} erkannt', { personen: anzahl(stand.leute, 'Person', 'Personen') })}</span>
+		</p>
 		<p class="leise">
-			{t('Die KI ist nicht eingerichtet. Sie erkennt Gesichter, findet Fotos über Worte („Hund am Strand“) und liest Text in Bildern, alles lokal auf deinem NAS.')}
+			{t('Gesichter erkennt Pictscher selbst. Mit dem KI-Container findest du Fotos zusätzlich über Worte („Hund am Strand“) und Text in Bildern, und auch kleine Gesichter in Gruppenfotos werden erkannt.')}
 			{t('Dafür braucht es den Container pictscher-ki; wie das geht, steht in der Anleitung.')}
 		</p>
+		{#if istAdmin}
+			<div class="schalter">
+				<label><input type="checkbox" checked={stand.an} onchange={(e) => setzen({ an: e.currentTarget.checked })} /> {t('Gesichter erkennen')}</label>
+				<label><input type="checkbox" checked={stand.nurNachts} onchange={(e) => setzen({ nurNachts: e.currentTarget.checked })} /> {t('Sparmodus: nur nachts rechnen (1 bis 7 Uhr)')}</label>
+			</div>
+			{#if stand.letzterFehler}<p class="leise klein">{t('Letzter Fehler: {fehler}', { fehler: stand.letzterFehler })}</p>{/if}
+		{/if}
 	{:else}
 		<p>
 			{#if !stand.an}
 				<b>{t('Ausgeschaltet.')}</b>
 			{:else if !stand.erreichbar}
-				<b class="warnung">{t('Nicht erreichbar.')}</b> <span class="leise">{t('Läuft der KI-Container? Pictscher versucht es jede Minute wieder.')}</span>
+				<b class="warnung">{t('Nicht erreichbar.')}</b> <span class="leise">{t('Läuft der KI-Container? Pictscher versucht es jede Minute wieder.')} {t('Gesichter sucht Pictscher solange selbst.')}</span>
 			{:else if stand.laedtModell}
 				{t('Lädt das Modell {modell} herunter (nur beim ersten Mal) …', { modell: stand.laedtModell })}
 			{:else if stand.offen}

@@ -340,10 +340,11 @@ export async function kiRouten(app: FastifyInstance): Promise<void> {
     const b = angemeldet(req);
     const e = await kiEinstellungen();
     const dienst = config.kiUrls.length ? await kiDienst() : null;
-    const zaehlung = await sql<{ offen: number; fertig: number; fehler: number }>`
+    const zaehlung = await sql<{ offen: number; fertig: number; fehler: number; gesichter_offen: number }>`
       select count(*) filter (where ki_status = 'offen')::int as offen,
              count(*) filter (where ki_status = 'fertig')::int as fertig,
-             count(*) filter (where ki_status = 'fehler')::int as fehler
+             count(*) filter (where ki_status = 'fehler')::int as fehler,
+             count(*) filter (where gesicht_status = 'offen')::int as gesichter_offen
       from medium where vermisst_seit is null`.execute(db);
     const leute = await db.selectFrom('person').select(db.fn.countAll<number>().as('n')).executeTakeFirst();
     return {
@@ -352,7 +353,13 @@ export async function kiRouten(app: FastifyInstance): Promise<void> {
       erreichbar: Boolean(dienst),
       geraet: dienst?.geraet ?? null,
       laedtModell: dienst?.laedt ?? null,
-      ...zaehlung.rows[0],
+      offen: zaehlung.rows[0].offen,
+      fertig: zaehlung.rows[0].fertig,
+      fehler: zaehlung.rows[0].fehler,
+      // Gesichter erkennt der Server auch ohne KI-Dienst
+      gesichterOhneKi: true,
+      gesichterOffen: zaehlung.rows[0].gesichter_offen,
+      rechnetSelbst: e.an && kiZustand.modus === 'server',
       leute: Number(leute?.n ?? 0),
       proMinute: kiZustand.proMinute,
       orte: orteVerfuegbar(),
