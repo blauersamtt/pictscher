@@ -17,6 +17,7 @@ import '../editor/editor.dart';
 import '../editor/exif.dart';
 import '../galerie/eintrag.dart';
 import '../galerie/handy.dart';
+import '../galerie/teilen.dart';
 import '../modelle.dart';
 import '../speicher.dart';
 import '../sprache.dart';
@@ -185,21 +186,19 @@ class _BetrachterState extends State<Betrachter> {
         Ort.datei => tr('Datei'),
       };
 
-  /// Teilt das Original: vom Handy direkt, vom NAS erst herunterladen.
+  /// Fragt «Original oder optimiert?» und teilt dann: vom Handy direkt, vom NAS erst herunterladen.
   Future<void> _teilen() async {
     final e = _aktuell;
     final api = apiVon(context);
+    final optimiert = await teilenWahl(context, api, [e]);
+    if (optimiert == null || !mounted) return;
     setState(() => _beschaeftigt = true);
     try {
-      File? datei = e.datei ?? await e.lokal?.originFile;
-      if (datei == null && e.nas != null) {
-        final r = await http.get(Uri.parse(api.originalUrl(e.nas!.id)), headers: api.kopf);
-        if (r.statusCode != 200) throw ApiFehler(tr('Das Original liess sich nicht laden.'));
-        final ordner = await getTemporaryDirectory();
-        datei = File('${ordner.path}/${e.nas!.dateiname}');
-        await datei.writeAsBytes(r.bodyBytes, flush: true);
+      final v = await teilenVorbereiten(api, [e], optimiert: optimiert);
+      if (v.nichtVerbessert > 0 && mounted) {
+        melden(context, tr('Dieses Format lässt sich nicht verbessern, es geht im Original.'));
       }
-      if (datei != null) await teilen([datei]);
+      await teilen(v.dateien);
     } catch (f) {
       if (mounted) melden(context, f is ApiFehler ? f.meldung : tr('Teilen hat nicht geklappt.'));
     } finally {

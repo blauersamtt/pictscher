@@ -114,6 +114,10 @@ class Speicher {
 
   Future<void> backupSpeichern(BackupEinstellungen b) => _prefs.setString('backup', jsonEncode(b.zuJson()));
 
+  /// Beim Teilen zuletzt gewählt: optimiert (true) oder Original (false).
+  bool get teilenOptimiert => _prefs.getBool('teilenOptimiert') ?? false;
+  Future<void> teilenOptimiertSetzen(bool optimiert) => _prefs.setBool('teilenOptimiert', optimiert);
+
   /// Letzter Lauf des Backups, für die Anzeige.
   ({DateTime? zeit, String meldung, int gesichert, int offen}) get backupStand => (
         zeit: DateTime.tryParse(_prefs.getString('backupZeit') ?? ''),
