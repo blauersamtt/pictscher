@@ -1,10 +1,14 @@
 // Galerie: alle Fotos und Videos vom Handy und vom NAS in einer Zeitleiste, neueste zuerst.
 // Ein kleines Zeichen zeigt, wo ein Foto liegt. Ohne Verbindung zum NAS: nur das Handy.
+// Langer Druck auf ein Foto startet die Auswahl: teilen, verschieben (auf dem NAS) und löschen.
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +23,7 @@ import '../speicher.dart';
 import '../sprache.dart';
 import '../ui.dart';
 import 'betrachter.dart';
+import 'ordner_wahl.dart';
 
 class ZeitleisteSeite extends StatefulWidget {
   const ZeitleisteSeite({super.key});
@@ -35,6 +40,16 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
   Set<String> _gesichert = {};
   final _scroll = ScrollController();
   Timer? _aenderung;
+
+  /// Gewählte Fotos (ihr [Eintrag.schluessel]). Nicht leer: Auswahl läuft, Tippen wählt statt zu öffnen.
+  final Set<String> _auswahl = {};
+  bool get _waehlen => _auswahl.isNotEmpty;
+  bool _beschaeftigt = false;
+  List<Eintrag> get _gewaehlte => _eintraege.where((e) => _auswahl.contains(e.schluessel)).toList();
+
+  void _umschalten(Eintrag e) => setState(() {
+        if (!_auswahl.remove(e.schluessel)) _auswahl.add(e.schluessel);
+      });
 
   /// Was oben gewählt ist: 'alle' (Handy und NAS), 'nas', 'handy' oder 'album:' plus Kennung.
   String _quelle = 'alle';
@@ -123,6 +138,7 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
       _z = z;
       _uebernommen = 0;
       _eintraege.clear();
+      _auswahl.clear();
     });
     await _weiter();
   }
@@ -219,6 +235,132 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
     });
   }
 
+  /// Teilt die Originale: vom Handy direkt, vom NAS erst herunterladen.
+  Future<void> _auswahlTeilen() async {
+    final api = apiVon(context);
+    setState(() => _beschaeftigt = true);
+    try {
+      final dateien = <File>[];
+      final ordner = await getTemporaryDirectory();
+      for (final e in _gewaehlte) {
+        File? datei = e.datei ?? await e.lokal?.originFile;
+        if (datei == null && e.nas != null) {
+          final r = await http.get(Uri.parse(api.originalUrl(e.nas!.id)), headers: api.kopf);
+          if (r.statusCode != 200) throw ApiFehler(tr('Das Original liess sich nicht laden.'));
+          datei = File('${ordner.path}/${e.nas!.dateiname}');
+          await datei.writeAsBytes(r.bodyBytes, flush: true);
+        }
+        if (datei != null) dateien.add(datei);
+      }
+      await teilen(dateien);
+    } catch (f) {
+      if (mounted) melden(context, f is ApiFehler ? f.meldung : tr('Teilen hat nicht geklappt.'));
+    } finally {
+      if (mounted) setState(() => _beschaeftigt = false);
+    }
+  }
+
+  /// Verschiebt, was auf dem NAS liegt, in einen anderen Ordner dort.
+  Future<void> _auswahlVerschieben() async {
+    final aufNas = _gewaehlte.where((e) => e.nas != null).toList();
+    if (aufNas.isEmpty) return melden(context, tr('Verschieben geht nur mit Fotos, die auf dem NAS liegen.'));
+    final ziel = await ordnerWaehlen(context, titel: tr('Verschieben nach …'));
+    if (ziel == null || !mounted) return;
+    if (!await versuchen(context, () => apiVon(context).medienVerschieben(aufNas.map((e) => e.nas!.id).toList(), ziel.id))) return;
+    if (!mounted) return;
+    final rest = _auswahl.length - aufNas.length;
+    melden(
+        context,
+        rest == 0
+            ? tr('Verschoben nach {name}.', {'name': ziel.name})
+            : tr('{n} verschoben nach {name}. Fotos nur auf dem Handy bleiben, wo sie sind.', {'n': aufNas.length, 'name': ziel.name}));
+    setState(_auswahl.clear);
+  }
+
+  /// Löscht vom Handy, vom NAS oder von beiden. Bei gemischter Auswahl fragt die App, wo.
+  Future<void> _auswahlLoeschen() async {
+    final gewaehlt = _gewaehlte;
+    final aufHandy = gewaehlt.where((e) => e.lokal != null).toList();
+    final aufNas = gewaehlt.where((e) => e.nas != null).toList();
+    String? wo;
+    if (aufNas.isEmpty) {
+      wo = 'handy'; // Android fragt selbst nach
+    } else if (aufHandy.isEmpty) {
+      final n = aufNas.length;
+      final ok = await bestaetigen(context,
+          titel: n == 1 ? tr('Foto löschen?') : tr('{n} Fotos löschen?', {'n': n}),
+          text: n == 1
+              ? tr('Es kommt in den Papierkorb und lässt sich dort wiederherstellen.')
+              : tr('Sie kommen in den Papierkorb und lassen sich dort wiederherstellen.'),
+          knopf: tr('In den Papierkorb'));
+      if (ok) wo = 'nas';
+    } else {
+      wo = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (b) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(tr('Wo löschen?'), style: Theme.of(b).textTheme.titleMedium),
+            ),
+            ListTile(
+              leading: const Icon(Icons.phone_android),
+              title: Text(tr('Nur vom Handy')),
+              subtitle: Text(tr('{n} Fotos auf dem Handy. Was auf dem NAS liegt, bleibt dort.', {'n': aufHandy.length})),
+              onTap: () => Navigator.pop(b, 'handy'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.dns_outlined),
+              title: Text(tr('Nur vom NAS')),
+              subtitle: Text(tr('{n} Fotos auf dem NAS. Was auf dem Handy liegt, bleibt dort.', {'n': aufNas.length})),
+              onTap: () => Navigator.pop(b, 'nas'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_forever_outlined, color: Colors.redAccent),
+              title: Text(tr('Vom Handy und vom NAS'), style: const TextStyle(color: Colors.redAccent)),
+              subtitle: Text(tr('Beides kommt in den Papierkorb und lässt sich 30 Tage lang zurückholen.')),
+              onTap: () => Navigator.pop(b, 'beide'),
+            ),
+            const SizedBox(height: 8),
+          ]),
+        ),
+      );
+    }
+    if (wo == null || !mounted) return;
+    final api = apiVon(context);
+    setState(() => _beschaeftigt = true);
+    try {
+      if (wo == 'handy' || wo == 'beide') {
+        final weg = await handyLoeschen(aufHandy.map((e) => e.lokal!).toList());
+        if (weg.isEmpty) return; // auf dem Handy abgebrochen: dann auch nichts vom NAS
+        await Speicher.gesichertVergessen(weg);
+        for (final e in aufHandy) {
+          if (weg.contains(e.lokal!.id)) {
+            e.lokal = null;
+            e.gesichert = false;
+          }
+        }
+      }
+      if ((wo == 'nas' || wo == 'beide') && mounted) {
+        if (await versuchen(context, () => api.medienLoeschen(aufNas.map((e) => e.nas!.id).toList()))) {
+          for (final e in aufNas) {
+            e.nas = null;
+            e.gesichert = false;
+          }
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _beschaeftigt = false;
+          _eintraege.removeWhere((e) => e.lokal == null && e.nas == null && e.datei == null);
+          _auswahl.clear();
+        });
+      }
+    }
+  }
+
   void _oeffnen(Eintrag e, BuildContext kachel) {
     Navigator.of(context, rootNavigator: true).push(TrichterRoute(
       kachel: kachel,
@@ -262,8 +404,31 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
           },
         ),
     ];
-    return Scaffold(
-      appBar: AppBar(
+    return PopScope(
+      // Zurück-Taste während der Auswahl: erst die Auswahl beenden
+      canPop: !_waehlen,
+      onPopInvokedWithResult: (gepoppt, _) {
+        if (!gepoppt) setState(_auswahl.clear);
+      },
+      child: Scaffold(
+      appBar: _waehlen
+          ? AppBar(
+              leading: IconButton(tooltip: tr('Auswahl beenden'), icon: const Icon(Icons.close), onPressed: () => setState(_auswahl.clear)),
+              title: Text(tr('{n} gewählt', {'n': _auswahl.length})),
+              actions: [
+                if (_beschaeftigt)
+                  const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                  )
+                else ...[
+                  IconButton(tooltip: tr('Teilen'), icon: const Icon(Icons.share_outlined), onPressed: _auswahlTeilen),
+                  IconButton(tooltip: tr('Verschieben'), icon: const Icon(Icons.drive_file_move_outline), onPressed: _auswahlVerschieben),
+                  IconButton(tooltip: tr('Löschen'), icon: const Icon(Icons.delete_outline), onPressed: _auswahlLoeschen),
+                ],
+              ],
+            )
+          : AppBar(
         title: Semantics(
           button: true,
           label: tr('Auswahl ändern'),
@@ -322,7 +487,12 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
                           builder: (kachel) => FotoKachel(
                             eintrag: e,
                             zeigeOrt: _handy,
-                            onTap: () => _oeffnen(e, kachel),
+                            gewaehlt: _waehlen ? _auswahl.contains(e.schluessel) : null,
+                            onTap: () => _waehlen ? _umschalten(e) : _oeffnen(e, kachel),
+                            onLongPress: () {
+                              HapticFeedback.selectionClick();
+                              _umschalten(e);
+                            },
                           ),
                         );
                       },
@@ -342,6 +512,7 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
                   ),
               ]),
             ),
+      ),
     );
   }
 

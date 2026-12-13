@@ -48,6 +48,15 @@ class _BetrachterState extends State<Betrachter> {
   late int _index = widget.start;
   bool _leisten = true;
   bool _gezoomt = false;
+
+  /// Finger auf dem Bildschirm. Ab zwei wird gezoomt, dann darf das Wischen zum nächsten Foto nicht dazwischenfunken.
+  int _finger = 0;
+
+  void _fingerZaehlen(int delta) {
+    final vorher = _finger >= 2;
+    _finger = (_finger + delta).clamp(0, 10);
+    if ((_finger >= 2) != vorher) setState(() {});
+  }
   final _fokus = FocusNode(debugLabel: 'Betrachter');
 
   // Diashow: alle paar Sekunden weiter, Videos laufen ganz durch; der Bildschirm bleibt an.
@@ -590,9 +599,13 @@ class _BetrachterState extends State<Betrachter> {
                     ],
                   )
                 : null,
-            body: PageView.builder(
+            body: Listener(
+              onPointerDown: (_) => _fingerZaehlen(1),
+              onPointerUp: (_) => _fingerZaehlen(-1),
+              onPointerCancel: (_) => _fingerZaehlen(-1),
+              child: PageView.builder(
               controller: _seiten,
-              physics: _gezoomt ? const NeverScrollableScrollPhysics() : null,
+              physics: _gezoomt || _finger >= 2 ? const NeverScrollableScrollPhysics() : null,
               itemCount: widget.eintraege.length,
               onPageChanged: (i) {
                 setState(() {
@@ -631,6 +644,7 @@ class _BetrachterState extends State<Betrachter> {
                         ),
                 );
               },
+              ),
             ),
           ),
         ),
@@ -812,6 +826,13 @@ class _VideoState extends State<_Video> {
     }
   }
 
+  /// Auf Android zeigt das System das Video direkt an (SurfaceView). Über die Textur von Flutter
+  /// ruckelte es auf manchen Handys, weil jedes Bild zusätzlich durch die Flutter-Darstellung musste.
+  static final _ansicht = Platform.isAndroid ? VideoViewType.platformView : VideoViewType.textureView;
+
+  /// Zustand, der das Bild verändert (Laufzeit und Fortschritt zeichnen sich selbst neu).
+  (bool, bool, bool, bool)? _letzterZustand;
+
   /// Vom Handy oder aus einer Datei direkt abspielen, sonst vom NAS streamen.
   Future<void> _starten() async {
     final e = widget.eintrag;
@@ -820,9 +841,9 @@ class _VideoState extends State<_Video> {
     try {
       final datei = e.datei ?? await e.lokal?.file;
       if (datei != null) {
-        s = VideoPlayerController.file(datei);
+        s = VideoPlayerController.file(datei, viewType: _ansicht);
       } else if (e.nas != null) {
-        s = VideoPlayerController.networkUrl(Uri.parse(api.videoUrl(e.nas!.id)), httpHeaders: api.kopf);
+        s = VideoPlayerController.networkUrl(Uri.parse(api.videoUrl(e.nas!.id)), httpHeaders: api.kopf, viewType: _ansicht);
       } else {
         throw StateError('keine Quelle');
       }
@@ -834,8 +855,13 @@ class _VideoState extends State<_Video> {
     _spieler = s;
     s.addListener(() {
       if (!mounted) return;
-      setState(() {});
       final w = s.value;
+      // Nur neu zeichnen, wenn sich wirklich etwas ändert, nicht bei jeder neuen Abspielposition
+      final zustand = (w.isInitialized, w.isPlaying, w.isBuffering, w.hasError);
+      if (zustand != _letzterZustand) {
+        _letzterZustand = zustand;
+        setState(() {});
+      }
       if (w.isPlaying != _spielteVorher) {
         _spielteVorher = w.isPlaying;
         _ausblendenPlanen();
@@ -931,9 +957,12 @@ class _VideoState extends State<_Video> {
             child: SafeArea(
             child: Row(
               children: [
-                Text(
-                  dauerText(s.value.position.inMilliseconds),
-                  style: const TextStyle(color: Colors.white),
+                ValueListenableBuilder(
+                  valueListenable: s,
+                  builder: (_, w, _) => Text(
+                    dauerText(w.position.inMilliseconds),
+                    style: const TextStyle(color: Colors.white),
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
