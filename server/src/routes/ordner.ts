@@ -11,6 +11,7 @@ import { artVon } from '../media/arten.js';
 import {
   dateiAufnehmen, ordnerAnlegen, ordnerLoeschen, ordnerUmbenennen, ordnerVerschieben, type HochladeErgebnis,
 } from '../library/dateioperationen.js';
+import { uploadBeginnt } from '../library/aktivitaet.js';
 import { RASTER_SPALTEN } from '../library/medium.js';
 import { ausblenden, backupZielFuer, hauptordnerAnlegen, hauptordnerEntfernen } from '../library/bibliotheken.js';
 import { ANSEHEN, BEARBEITEN, bereicheFuer, brotkrumen, ordnerMitRecht } from '../library/rechte.js';
@@ -181,26 +182,32 @@ export async function ordnerRouten(app: FastifyInstance): Promise<void> {
   app.post('/ordner/:id/hochladen', async (req) => {
     const b = angemeldet(req);
     const zielId = pruefen(id, req.params).id;
-    await ordnerMitRecht(b, zielId, 2);
+    const ziel = await ordnerMitRecht(b, zielId, 2);
     if (!req.isMultipart()) throw ungueltig('Erwartet wird ein Datei-Upload (multipart/form-data).');
     let relpfad = '';
     const ergebnisse: (HochladeErgebnis & { datei: string })[] = [];
-    for await (const teil of req.parts()) {
-      if (teil.type === 'field') {
-        if (teil.fieldname === 'relpfad') relpfad = String(teil.value ?? '');
-        continue;
+    // Für die Statusanzeige in der Seitenleiste: «Backup läuft» bzw. «Hochladen läuft»
+    const fertig = uploadBeginnt(b.id, b.anzeigename, ziel.bib.art === 'backup');
+    try {
+      for await (const teil of req.parts()) {
+        if (teil.type === 'field') {
+          if (teil.fieldname === 'relpfad') relpfad = String(teil.value ?? '');
+          continue;
+        }
+        try {
+          const r = await dateiAufnehmen(b, zielId, relpfad, teil.filename, teil.file);
+          ergebnisse.push({ ...r, datei: teil.filename });
+        } catch (fehler) {
+          teil.file.resume();
+          // Eigene Meldungen weitergeben; technische Fehler (mit Pfaden des Servers) nur ins Protokoll
+          if (!(fehler instanceof HttpFehler)) req.log.error(fehler);
+          const grund = fehler instanceof HttpFehler ? fehler.message : 'Die Datei konnte nicht gespeichert werden.';
+          ergebnisse.push({ status: 'uebersprungen', grund, datei: teil.filename });
+        }
+        relpfad = '';
       }
-      try {
-        const r = await dateiAufnehmen(b, zielId, relpfad, teil.filename, teil.file);
-        ergebnisse.push({ ...r, datei: teil.filename });
-      } catch (fehler) {
-        teil.file.resume();
-        // Eigene Meldungen weitergeben; technische Fehler (mit Pfaden des Servers) nur ins Protokoll
-        if (!(fehler instanceof HttpFehler)) req.log.error(fehler);
-        const grund = fehler instanceof HttpFehler ? fehler.message : 'Die Datei konnte nicht gespeichert werden.';
-        ergebnisse.push({ status: 'uebersprungen', grund, datei: teil.filename });
-      }
-      relpfad = '';
+    } finally {
+      fertig(ergebnisse.length);
     }
     return { ergebnisse };
   });

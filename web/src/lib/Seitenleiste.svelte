@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { loeschen, patch, post, put } from './api';
 	import Dialog from './Dialog.svelte';
+	import Statusanzeige from './Statusanzeige.svelte';
 	import { menueZeigen } from './rechtsklick.svelte';
 	import Symbol, { type SymbolName } from './Symbol.svelte';
 	import type { Bereich } from './typen';
@@ -229,6 +230,7 @@
 	</div>
 
 	<div class="unten">
+		<Statusanzeige onklick={() => (offen = false)} />
 		<div class="gruppe">
 			<span class="ueber">{t('Verwaltung')}</span>
 			{@render eintrag('/statistik', 'statistik', t('Statistik'))}

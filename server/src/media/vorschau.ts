@@ -44,10 +44,26 @@ async function rawLesen(datei: string, id: string): Promise<Sharp> {
   const ziel = path.join(pfade.temp, `${id}-raw.jpg`);
   await fs.mkdir(pfade.temp, { recursive: true });
   try {
-    try {
-      await exiftool.extractJpgFromRaw(datei, ziel);
-    } catch {
-      await exiftool.extractPreview(datei, ziel);
+    // Die Kameras legen das Bild unter verschiedenen Namen ab. exiftool meldet «1 image files read»,
+    // wenn es keins findet; dann der nächste Name, zuletzt libvips direkt (kann z. B. DNG lesen).
+    let gefunden = false;
+    for (const holen of [exiftool.extractJpgFromRaw, exiftool.extractPreview, exiftool.extractThumbnail]) {
+      try {
+        await holen.call(exiftool, datei, ziel);
+        gefunden = (await fs.stat(ziel)).size > 0;
+      } catch {
+        /* nächster Versuch */
+      }
+      if (gefunden) break;
+    }
+    if (!gefunden) {
+      try {
+        const s = sharp(datei, { failOn: 'none', limitInputPixels: MAX_PIXEL });
+        await s.metadata();
+        return s;
+      } catch {
+        throw new Error('In dieser RAW-Datei steckt kein Vorschaubild, und sie lässt sich nicht direkt lesen.');
+      }
     }
     const puffer = await fs.readFile(ziel);
     // Das eingebettete JPEG hat oft keine Ausrichtung; die steht in der RAW-Datei
