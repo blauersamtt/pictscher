@@ -128,7 +128,7 @@ Future<Raster?> ebeneZeichnen(Bearbeitung b, ui.Size groesse) async {
 
 /// Die ganze Rechnung, ohne Oberfläche. Läuft im Isolate; auch für Tests.
 Uint8List rendern(RenderAuftrag a) {
-  var r = _lesen(a.original);
+  var r = rasterLesen(a.original);
   r = drehenSpiegeln(r, a.vierteldrehungen, a.gespiegelt);
   r = zuschneiden(r, ui.Rect.fromLTRB(a.zuschnitt[0], a.zuschnitt[1], a.zuschnitt[2], a.zuschnitt[3]), a.winkel);
   farbeAnwenden(r, a.matrix, a.kurve, a.filter);
@@ -137,6 +137,11 @@ Uint8List rendern(RenderAuftrag a) {
   if (a.mosaik.isNotEmpty) verpixeln(r, a.mosaik);
   if (a.ebene != null) ebeneDarueber(r, Raster(a.ebeneBreite, a.ebeneHoehe, a.ebene));
   r = rahmenAnbringen(r, a.rahmen);
+  return jpegKodieren(r, a.qualitaet);
+}
+
+/// Raster als JPEG (ohne Alpha).
+Uint8List jpegKodieren(Raster r, int qualitaet) {
   final rgb = Uint8List(r.breite * r.hoehe * 3);
   for (var i = 0, j = 0; i < r.pixel.length; i += 4, j += 3) {
     rgb[j] = r.pixel[i];
@@ -144,11 +149,11 @@ Uint8List rendern(RenderAuftrag a) {
     rgb[j + 2] = r.pixel[i + 2];
   }
   final aus = img.Image.fromBytes(width: r.breite, height: r.hoehe, bytes: rgb.buffer, numChannels: 3);
-  return img.encodeJpg(aus, quality: a.qualitaet);
+  return img.encodeJpg(aus, quality: qualitaet);
 }
 
 /// Lesen und die EXIF-Ausrichtung gleich einrechnen.
-Raster _lesen(Uint8List daten) {
+Raster rasterLesen(Uint8List daten) {
   var bild = img.decodeImage(daten);
   if (bild == null) throw const FormatException('Bild lässt sich nicht lesen');
   bild = img.bakeOrientation(bild);

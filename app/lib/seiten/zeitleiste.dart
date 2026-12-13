@@ -2,13 +2,10 @@
 // Ein kleines Zeichen zeigt, wo ein Foto liegt. Ohne Verbindung zum NAS: nur das Handy.
 // Langer Druck auf ein Foto startet die Auswahl: teilen, verschieben (auf dem NAS) und löschen.
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +14,7 @@ import '../galerie/eintrag.dart';
 import '../darstellung.dart';
 import '../galerie/handy.dart';
 import '../galerie/handy_alben.dart';
+import '../galerie/teilen.dart';
 import '../galerie/zusammenfuehren.dart';
 import '../modelle.dart';
 import '../speicher.dart';
@@ -235,24 +233,24 @@ class _ZeitleisteSeiteState extends State<ZeitleisteSeite> {
     });
   }
 
-  /// Teilt die Originale: vom Handy direkt, vom NAS erst herunterladen.
+  /// Fragt «Original oder optimiert?» und teilt dann: vom Handy direkt, vom NAS erst herunterladen.
   Future<void> _auswahlTeilen() async {
     final api = apiVon(context);
+    final gewaehlt = _gewaehlte;
+    final optimiert = await teilenWahl(context, api, gewaehlt);
+    if (optimiert == null || !mounted) return;
     setState(() => _beschaeftigt = true);
     try {
-      final dateien = <File>[];
-      final ordner = await getTemporaryDirectory();
-      for (final e in _gewaehlte) {
-        File? datei = e.datei ?? await e.lokal?.originFile;
-        if (datei == null && e.nas != null) {
-          final r = await http.get(Uri.parse(api.originalUrl(e.nas!.id)), headers: api.kopf);
-          if (r.statusCode != 200) throw ApiFehler(tr('Das Original liess sich nicht laden.'));
-          datei = File('${ordner.path}/${e.nas!.dateiname}');
-          await datei.writeAsBytes(r.bodyBytes, flush: true);
-        }
-        if (datei != null) dateien.add(datei);
+      final v = await teilenVorbereiten(api, gewaehlt, optimiert: optimiert);
+      if (v.nichtVerbessert > 0 && mounted) {
+        melden(
+          context,
+          v.nichtVerbessert == 1
+              ? tr('1 Foto liess sich nicht verbessern und geht im Original.')
+              : tr('{n} Fotos liessen sich nicht verbessern und gehen im Original.', {'n': v.nichtVerbessert}),
+        );
       }
-      await teilen(dateien);
+      await teilen(v.dateien);
     } catch (f) {
       if (mounted) melden(context, f is ApiFehler ? f.meldung : tr('Teilen hat nicht geklappt.'));
     } finally {
