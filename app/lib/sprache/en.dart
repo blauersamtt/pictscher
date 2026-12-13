@@ -358,4 +358,9 @@ const en = <String, String>{
   'Auf dem Handy bleibt es.': "It stays on the phone.",
   'Vom Handy und vom NAS': "From the phone and the NAS",
   'Beides kommt in den Papierkorb und lässt sich 30 Tage lang zurückholen.': "Both go to the trash and can be restored for 30 days.",
+  'Verschieben geht nur mit Fotos, die auf dem NAS liegen.': 'Moving only works with photos that are on the NAS.',
+  '{n} verschoben nach {name}. Fotos nur auf dem Handy bleiben, wo sie sind.': '{n} moved to {name}. Photos only on the phone stay where they are.',
+  '{n} Fotos auf dem Handy. Was auf dem NAS liegt, bleibt dort.': '{n} photos on the phone. Whatever is on the NAS stays there.',
+  '{n} Fotos auf dem NAS. Was auf dem Handy liegt, bleibt dort.': '{n} photos on the NAS. Whatever is on the phone stays there.',
+  'Auswahl beenden': 'End selection',
 };

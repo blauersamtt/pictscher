@@ -362,4 +362,9 @@ const fr = <String, String>{
   'Auf dem Handy bleibt es.': "Elle reste sur le téléphone.",
   'Vom Handy und vom NAS': "Du téléphone et du NAS",
   'Beides kommt in den Papierkorb und lässt sich 30 Tage lang zurückholen.': "Les deux vont à la corbeille et peuvent être restaurées pendant 30 jours.",
+  'Verschieben geht nur mit Fotos, die auf dem NAS liegen.': 'Le déplacement ne fonctionne qu\'avec les photos qui sont sur le NAS.',
+  '{n} verschoben nach {name}. Fotos nur auf dem Handy bleiben, wo sie sind.': '{n} déplacées vers {name}. Les photos uniquement sur le téléphone restent où elles sont.',
+  '{n} Fotos auf dem Handy. Was auf dem NAS liegt, bleibt dort.': '{n} photos sur le téléphone. Ce qui est sur le NAS y reste.',
+  '{n} Fotos auf dem NAS. Was auf dem Handy liegt, bleibt dort.': '{n} photos sur le NAS. Ce qui est sur le téléphone y reste.',
+  'Auswahl beenden': 'Terminer la sélection',
 };
