@@ -8,7 +8,7 @@ function zahl(wert: string | undefined, standard: number): number {
 
 /** Alle Einstellungen kommen aus Umgebungsvariablen (PZ_…), damit Docker sie setzen kann. */
 export const config = {
-  version: '0.4.5',
+  version: '0.4.6',
   port: zahl(process.env.PZ_PORT, 3210),
   host: process.env.PZ_HOST ?? '0.0.0.0',
   datenbankUrl: process.env.PZ_DATENBANK_URL ?? 'postgres://pictscher:pictscher@localhost:5432/pictscher',
@@ -68,4 +68,6 @@ export const pfade = {
   vorschau: path.join(config.datenPfad, 'vorschau'),
   video: path.join(config.datenPfad, 'video'),
   temp: path.join(config.datenPfad, 'temp'),
+  /** Gesichtsmodelle für die Erkennung ohne KI-Dienst (werden beim ersten Gebrauch geladen). */
+  modelle: process.env.PZ_MODELLE ? path.resolve(process.env.PZ_MODELLE) : path.join(config.datenPfad, 'modelle'),
 };

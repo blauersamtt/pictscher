@@ -99,7 +99,7 @@
 		for (const s of z.speicher) liste.push(speicherPruefung(s));
 
 		if (!z.ki.eingerichtet) {
-			liste.push({ titel: t('KI'), zustand: 'aus', satz: t('Keine KI eingerichtet. Suche nach Inhalten und Gesichter sind darum aus.'), symbol: 'ki' });
+			liste.push({ titel: t('KI'), zustand: 'aus', satz: t('Keine KI eingerichtet. Gesichter erkennt Pictscher selbst, nur die Suche nach Inhalten ist aus.'), symbol: 'ki' });
 		} else {
 			liste.push({
 				titel: t('KI'),

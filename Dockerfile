@@ -23,8 +23,15 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY web/package.json web/
+# Gesichtserkennung ohne KI-Dienst (onnxruntime): nur die Bibliothek für diese Plattform behalten, keine CUDA-Teile
+ENV ONNXRUNTIME_NODE_INSTALL=skip
 RUN npm ci --omit=dev --workspace server --include-workspace-root --no-audit --no-fund \
- && npm cache clean --force
+ && npm cache clean --force \
+ && arch="$(dpkg --print-architecture | sed 's/amd64/x64/')" \
+ && cd node_modules/onnxruntime-node/bin/napi-v6 \
+ && find . -mindepth 2 -maxdepth 2 -type d ! -path "./linux/$arch" -exec rm -rf {} + \
+ && rm -rf darwin win32 \
+ && test -d "linux/$arch"
 
 # ── 3. Laufzeit ──
 FROM node:24-bookworm-slim

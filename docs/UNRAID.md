@@ -97,7 +97,7 @@ In Pictscher: **Einstellungen → Ordner auf dem NAS → Ordner einbinden**.
 
 ## Wenig Last, kühles NAS
 
-Beim ersten Einlesen rechnet Pictscher Vorschaubilder, wandelt Videos um und erkennt (mit KI) Gesichter. Damit das NAS dabei nicht heiss läuft:
+Beim ersten Einlesen rechnet Pictscher Vorschaubilder, wandelt Videos um und erkennt Gesichter. Damit das NAS dabei nicht heiss läuft:
 
 1. **Grafikeinheit für Videos**: Beim Pictscher-Container **Add another Path, Port, Variable, Label or Device** → *Config Type* **Device**, *Value* `/dev/dri`. Pictscher wandelt Videos dann mit Intel QuickSync um statt mit dem Prozessor (iPhone-Videos sind sonst die grösste Last). Unter Einstellungen → Hintergrundarbeit steht, ob es klappt. Meldet Pictscher „gestört“: im Unraid-Terminal `chmod 666 /dev/dri/renderD128` (oder das Plugin *Intel GPU TOP* installieren).
 2. **Arbeitstempo**: Einstellungen → Hintergrundarbeit. *Sanft* (Standard) rechnet tagsüber nur ein Bild gleichzeitig und macht Pausen, nachts (1–7 Uhr) geht es zügiger. *Volle Leistung* nur fürs erste Einlesen, wenn Wärme egal ist.

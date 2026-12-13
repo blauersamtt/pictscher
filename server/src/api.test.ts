@@ -304,6 +304,25 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     expect((await holen('/leute', mia)).daten.leute.map((p: any) => p.name)).toEqual(['Grosi']);
   });
 
+  it('übernimmt Ordner, die direkt auf dem NAS angelegt wurden', async () => {
+    const { hauptordnerEntdecken } = await import('./library/bibliotheken.js');
+    await fs.mkdir(path.join(wurzel, 'Ferien 2025', 'Tessin'), { recursive: true });
+    await fs.writeFile(path.join(wurzel, 'Ferien 2025', 'Tessin', 'see.jpg'), bild(77));
+    await fs.mkdir(path.join(wurzel, '.versteckt'));
+    await fs.mkdir(path.join(wurzel, 'BACKUP'), { recursive: true }).catch(() => {});
+    await fs.writeFile(path.join(wurzel, 'lose-datei.jpg'), bild(78));
+
+    expect(await hauptordnerEntdecken()).toEqual(['Ferien 2025']);
+    // Beim zweiten Mal ist nichts mehr neu
+    expect(await hauptordnerEntdecken()).toEqual([]);
+
+    const eintrag = (await holen('/bereiche')).daten.bereiche.find((x: any) => x.name === 'Ferien 2025');
+    expect(eintrag).toMatchObject({ art: 'gemeinsam', stufe: 3 });
+    // Andere sehen ihn erst nach einer Freigabe
+    expect((await holen('/bereiche', mia)).daten.bereiche.some((x: any) => x.name === 'Ferien 2025')).toBe(false);
+    expect((await holen('/bereiche')).daten.bereiche.some((x: any) => ['.versteckt', 'BACKUP'].includes(x.name))).toBe(false);
+  });
+
   it('legt Hauptordner an, blendet sie aus und entfernt sie nur leer', async () => {
     expect((await senden('/hauptordner', { name: 'Familie' })).status).toBe(409);
     expect((await senden('/hauptordner', { name: 'a/b' })).status).toBe(400);

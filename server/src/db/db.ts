@@ -84,6 +84,7 @@ export interface MediumTabelle {
   erstellt_am: Generated<Date>;
   aktualisiert_am: Generated<Date>;
   ki_status: Generated<'offen' | 'fertig' | 'fehler'>;
+  gesicht_status: Generated<'offen' | 'fertig' | 'fehler'>;
   clip: Buffer | null;
   bildtext: string | null;
   ort: string | null;

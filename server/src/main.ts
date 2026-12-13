@@ -6,7 +6,7 @@ import { db, pool } from './db/db.js';
 import { migrieren } from './db/migrieren.js';
 import { bearbeiterRegistrieren } from './jobs/bearbeiter.js';
 import { einreihen, starten, stoppen } from './jobs/warteschlange.js';
-import { bibliothekLogSetzen } from './library/bibliotheken.js';
+import { bibliothekLogSetzen, hauptordnerEntdecken } from './library/bibliotheken.js';
 import { papierkorbAufraeumen } from './library/dateioperationen.js';
 import { vermissteAufraeumen } from './library/scanner.js';
 import { alleBeenden, alleBeobachten } from './library/waechter.js';
@@ -23,8 +23,15 @@ const app = await appBauen();
 const log = (text: string, fehler?: unknown) => (fehler ? app.log.error({ err: fehler }, text) : app.log.info(text));
 
 async function allesAbgleichen(): Promise<void> {
+  await neueHauptordner();
   const bibs = await db.selectFrom('bibliothek').select('id').execute();
   for (const b of bibs) await einreihen('vollscan', { bibliothek: b.id });
+}
+
+/** Übernimmt Ordner, die jemand direkt auf dem NAS neben «Familie» angelegt hat. */
+async function neueHauptordner(): Promise<void> {
+  const neu = await hauptordnerEntdecken();
+  if (neu.length) log(`Neue Ordner auf dem NAS übernommen: ${neu.join(', ')}`);
 }
 
 /** Führt eine Aufgabe regelmässig aus; Fehler landen im Protokoll statt den Server zu beenden. */
@@ -69,13 +76,17 @@ try {
   // KI: gespeicherte Vektoren laden, dann im Hintergrund weiterarbeiten
   void indexLaden()
     .then(() => {
-      if (config.kiUrls.length) void kiSchleife(log);
-      else log('KI ist aus (PZ_KI_URL nicht gesetzt). Suche in Worten und Gesichter brauchen den KI-Dienst.');
+      // Ohne KI-Dienst erkennt der Server die Gesichter selbst
+      void kiSchleife(log);
+      if (!config.kiUrls.length) log('Kein KI-Dienst (PZ_KI_URL nicht gesetzt): Gesichter erkennt Pictscher selbst, die Suche in Worten braucht den KI-Dienst.');
     })
     .catch((f) => log('KI-Index konnte nicht geladen werden', f));
   void orteNachtragen().catch((f) => log('Ortsnamen fehlgeschlagen', f));
 
   regelmaessig('Aufräumen', 5 * 60_000, vermissteAufraeumen);
+  // Neue Hauptordner jede Minute suchen: nur ein Blick in einen Ordner, und die Dateiüberwachung
+  // meldet auf Netzlaufwerken (z. B. Unraid-Freigaben) nicht jede Änderung
+  regelmaessig('Neue Ordner suchen', 60_000, neueHauptordner);
   regelmaessig('Ortsnamen', 5 * 60_000, orteNachtragen);
   regelmaessig('Gesichter nachgruppieren', 30 * 60_000, async () => {
     await verwaisteGesichterNachholen();
