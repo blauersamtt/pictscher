@@ -103,7 +103,7 @@
 			<h1>{t('Dein Konto')}</h1>
 			<p class="leise">{t('Du wirst Admin: Du kannst später weitere Personen einladen und Ordner einbinden.')}</p>
 			<form onsubmit={kontoWeiter}>
-				<label class="feld"><span>{t('Dein Name')}</span><input class="eingabe" bind:value={anzeigename} required maxlength="80" placeholder={t('z. B. Noah')} /></label>
+				<label class="feld"><span>{t('Dein Name')}</span><input class="eingabe" bind:value={anzeigename} required maxlength="80" placeholder={t('z. B. Alex')} /></label>
 				<label class="feld">
 					<span>{t('Benutzername')}</span>
 					<input class="eingabe mono" bind:value={benutzername} oninput={() => (benutzernameAngepasst = true)} required autocapitalize="none" />

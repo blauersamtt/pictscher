@@ -104,7 +104,7 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
 
   it('richtet beim ersten Start einen Admin ein, danach nie wieder', async () => {
     expect((await app.inject({ url: '/api/einrichtung' })).json().eingerichtet).toBe(false);
-    const daten = { anzeigename: 'Noah', benutzername: 'noah', passwort: 'geheim1234', heimnetz: null, tailscale: null };
+    const daten = { anzeigename: 'Alex', benutzername: 'alex', passwort: 'geheim1234', heimnetz: null, tailscale: null };
     // Im Heimnetz ohne Code; über einen Proxy (oder von aussen) nur mit dem Code aus dem Protokoll
     expect((await app.inject({ url: '/api/einrichtung' })).json().codeNoetig).toBe(false);
     const vonAussen = { 'x-forwarded-for': '203.0.113.7' };
@@ -115,17 +115,17 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     expect(falsch.statusCode).toBe(403);
     expect((await app.inject({ method: 'POST', url: '/api/einrichtung', payload: daten })).statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: '/api/einrichtung', payload: { ...daten, benutzername: 'boese' } })).statusCode).toBeGreaterThanOrEqual(400);
-    admin = await anmelden('noah', 'geheim1234');
+    admin = await anmelden('alex', 'geheim1234');
     // Nach der Einrichtung verrät die offene Schnittstelle keine Pfade mehr
     const stand = (await app.inject({ url: '/api/einrichtung' })).json();
     expect(stand.eingerichtet).toBe(true);
     expect(stand.bibliothek).toBeUndefined();
-    expect(await existiert('Benutzer/Noah')).toBe(true);
+    expect(await existiert('Benutzer/Alex')).toBe(true);
     expect(await existiert('Familie')).toBe(true);
   });
 
   it('lehnt falsche Passwörter und Anfragen ohne Anmeldung ab', async () => {
-    const r = await app.inject({ method: 'POST', url: '/api/anmelden', payload: { benutzername: 'noah', passwort: 'falsch' } });
+    const r = await app.inject({ method: 'POST', url: '/api/anmelden', payload: { benutzername: 'alex', passwort: 'falsch' } });
     expect(r.statusCode).toBe(401);
     expect((await app.inject({ url: '/api/bereiche' })).statusCode).toBe(401);
   });
@@ -163,7 +163,7 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     const r = await senden(`/ordner/${meine}/unterordner`, { name: 'Ferien' });
     expect(r.status).toBe(200);
     ferien = r.daten.id;
-    expect(await existiert('Benutzer/Noah/Ferien')).toBe(true);
+    expect(await existiert('Benutzer/Alex/Ferien')).toBe(true);
     expect((await senden(`/ordner/${meine}/unterordner`, { name: 'Ferien' })).status).toBe(409);
     expect((await senden(`/ordner/${meine}/unterordner`, { name: '../ausbruch' })).status).toBe(400);
     expect((await senden(`/ordner/${meine}/unterordner`, { name: '.versteckt' })).status).toBe(400);
@@ -176,12 +176,12 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     ]);
     expect(r.status).toBe(200);
     expect(r.daten.ergebnisse.map((e: any) => e.status)).toEqual(['neu', 'neu']);
-    expect(await existiert('Benutzer/Noah/Ferien/a.jpg')).toBe(true);
-    expect(await existiert('Benutzer/Noah/Ferien/Tag 1/b.jpg')).toBe(true);
+    expect(await existiert('Benutzer/Alex/Ferien/a.jpg')).toBe(true);
+    expect(await existiert('Benutzer/Alex/Ferien/Tag 1/b.jpg')).toBe(true);
 
     const nochmal = await hochladen(ferien, [{ name: 'kopie.jpg', inhalt: bild(1) }]);
     expect(nochmal.daten.ergebnisse[0]).toMatchObject({ status: 'duplikat', id: r.daten.ergebnisse[0].id });
-    expect(await existiert('Benutzer/Noah/Ferien/kopie.jpg')).toBe(false);
+    expect(await existiert('Benutzer/Alex/Ferien/kopie.jpg')).toBe(false);
 
     const { daten } = await holen(`/ordner/${ferien}`);
     expect(daten.medien).toHaveLength(1);
@@ -211,8 +211,8 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
 
   it('benennt um und verschiebt, auf der Festplatte genau gleich', async () => {
     expect((await anfrage('PATCH', `/ordner/${ferien}`, admin, { name: 'Ferien 2026' })).status).toBe(200);
-    expect(await existiert('Benutzer/Noah/Ferien 2026/Tag 1/b.jpg')).toBe(true);
-    expect(await existiert('Benutzer/Noah/Ferien')).toBe(false);
+    expect(await existiert('Benutzer/Alex/Ferien 2026/Tag 1/b.jpg')).toBe(true);
+    expect(await existiert('Benutzer/Alex/Ferien')).toBe(false);
 
     expect((await senden(`/ordner/${ferien}/verschieben`, { zielId: familie })).status).toBe(200);
     expect(await existiert('Familie/Ferien 2026/a.jpg')).toBe(true);
@@ -242,13 +242,13 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     mia = await anmelden('mia', 'mia-passwort');
     const miaId = neu.daten.benutzer.id;
 
-    // Mia sieht ihren Bereich und die Familie, aber nicht Noahs privaten Ordner
+    // Mia sieht ihren Bereich und die Familie, aber nicht Alex' privaten Ordner
     const bereiche = (await holen('/bereiche', mia)).daten.bereiche.map((b: any) => b.ordnerId);
     expect(bereiche).toContain(familie);
     expect(bereiche).not.toContain(meine);
     expect((await holen(`/ordner/${meine}`, mia)).status).toBe(404);
 
-    // Noah gibt einen Ordner zum Ansehen frei
+    // Alex gibt einen Ordner zum Ansehen frei
     const privat = (await senden(`/ordner/${meine}/unterordner`, { name: 'Für Mia' })).daten.id;
     await hochladen(privat, [{ name: 'c.jpg', inhalt: bild(3) }]);
     expect((await holen(`/ordner/${privat}`, mia)).status).toBe(404);
@@ -276,7 +276,7 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     await hochladen(geheim, [{ name: 'g.jpg', inhalt: bild(9) }]);
     const foto = (await holen(`/ordner/${geheim}`)).daten.medien[0].id;
 
-    // So, wie es die KI hinterlässt: eine Person mit einem Gesicht auf Noahs privatem Foto
+    // So, wie es die KI hinterlässt: eine Person mit einem Gesicht auf Alex' privatem Foto
     const person = await db.insertInto('person').defaultValues().returning('id').executeTakeFirstOrThrow();
     await db.insertInto('gesicht').values({
       medium_id: foto, person_id: person.id, x: 0.1, y: 0.1, b: 0.3, h: 0.3, score: 0.9, vektor: Buffer.alloc(512),

@@ -175,7 +175,7 @@ export const fr: Record<string, string> = {
 	'Dein Konto': 'Ton compte',
 	'Du wirst Admin: Du kannst später weitere Personen einladen und Ordner einbinden.': "Tu deviens admin : tu pourras inviter d'autres personnes et lier des dossiers plus tard.",
 	'Dein Name': 'Ton nom',
-	'z. B. Noah': 'p. ex. Noah',
+	'z. B. Alex': 'p. ex. Alex',
 	'Zum Anmelden. Klein geschrieben, ohne Leerzeichen.': 'Pour te connecter. En minuscules, sans espaces.',
 	'Passwort wiederholen': 'Répéter le mot de passe',
 	'Einrichtungs-Code': 'Code de configuration',
