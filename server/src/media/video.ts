@@ -20,7 +20,9 @@ export function videoPfad(id: string): string {
 // Längere Seite bleibt, kürzere höchstens 1080 Pixel (Hoch- und Querformat)
 const BREITE = "'if(gt(iw,ih),-2,min(1080,iw))'";
 const HOEHE = "'if(gt(iw,ih),min(1080,ih),-2)'";
-const TON = ['-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart'];
+// Puffer für Ton und Bild grösser als üblich: sonst bricht ffmpeg bei manchen Handyvideos ab
+// («Too many packets buffered for output stream»), etwa wenn der Ton viel früher beginnt als das Bild.
+const TON = ['-c:a', 'aac', '-b:a', '160k', '-max_muxing_queue_size', '4096', '-movflags', '+faststart'];
 /**
  * Eingaben nur als Datei lesen: Eine hochgeladene «.mp4» könnte in Wahrheit eine Playlist sein, die ffmpeg
  * sonst andere Dateien oder Adressen im Netz öffnen liesse. Gilt auch für ffprobe und die Standbilder.

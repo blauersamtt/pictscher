@@ -517,6 +517,34 @@ describe.skipIf(!URL_TEST)('Schnittstelle', () => {
     expect(r.daten.speicher[0].frei).toBeGreaterThanOrEqual(0);
     for (const art of ['vorschau', 'video', 'ki', 'abgleich']) expect(r.daten.arbeit[art]).toEqual({ offen: expect.any(Number), fehler: expect.any(Number) });
     expect(Array.isArray(r.daten.fehler)).toBe(true);
+    expect(Array.isArray(r.daten.laufend)).toBe(true);
+    expect(r.daten.verbrauch).toMatchObject({ kerne: expect.any(Number), cpuProzent: expect.any(Number) });
+    expect(r.daten.verbrauch.speicher.belegt).toBeGreaterThan(0);
+    expect(r.daten.verbrauch.prozesse.some((p: any) => p.art === 'server')).toBe(true);
+  });
+
+  it('meldet laufende Uploads in der Kurzfassung, fremde nur Admins', async () => {
+    const { uploadBeginnt, aktivitaetLeeren } = await import('./library/aktivitaet.js');
+    aktivitaetLeeren();
+    expect((await app.inject({ url: '/api/system/aktivitaet' })).statusCode).toBe(401);
+    const miaId = (await holen('/benutzer')).daten.benutzer.find((b: any) => b.benutzername === 'mia').id;
+    const fertig = uploadBeginnt(miaId, 'Mia', true);
+    const alsAdmin = await holen('/system/aktivitaet');
+    expect(alsAdmin.status).toBe(200);
+    expect(alsAdmin.daten.uploads).toEqual([expect.objectContaining({ name: 'Mia', eigen: false, backup: true })]);
+    expect(Object.keys(alsAdmin.daten.arbeit).sort()).toEqual(['abgleich', 'ki', 'video', 'vorschau']);
+    expect((await holen('/system/aktivitaet', mia)).daten.uploads).toEqual([expect.objectContaining({ eigen: true })]);
+    fertig(3);
+    // Kurz nach dem Ende zählt es noch (Pause zwischen zwei Dateien des Handys)
+    expect((await holen('/system/aktivitaet')).daten.uploads[0].dateien).toBe(3);
+    aktivitaetLeeren();
+  });
+
+  it('reiht fehlgeschlagene Dateien nur für Admins nochmals ein', async () => {
+    expect((await senden('/system/fehler-wiederholen', {}, mia)).status).toBe(403);
+    const r = await senden('/system/fehler-wiederholen', {});
+    expect(r.status).toBe(200);
+    expect(r.daten).toEqual({ vorschau: expect.any(Number), video: expect.any(Number), ki: 0 });
   });
 
   it('kürzt Pfade aus Fehlermeldungen', async () => {

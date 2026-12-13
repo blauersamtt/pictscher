@@ -6,11 +6,13 @@ import type { FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
 import { config } from '../config.js';
 import { db } from '../db/db.js';
-import { stand } from '../jobs/warteschlange.js';
-import { kiZustand } from '../ki/analyse.js';
+import { stand, vieleEinreihen } from '../jobs/warteschlange.js';
+import { laufendeUploads, type LaufenderUpload } from '../library/aktivitaet.js';
+import { verbrauchMessen, type Verbrauch } from '../library/verbrauch.js';
+import { kiWecken, kiZustand } from '../ki/analyse.js';
 import { kiDienst } from '../ki/client.js';
 import { videoHardwareStand } from '../media/video.js';
-import { nurAdmin } from './hilfen.js';
+import { angemeldet, nurAdmin } from './hilfen.js';
 
 /**
  * Systemzustand für Admins: läuft alles? Version, Laufzeit, Datenbank, Speicherplatz, KI, ffmpeg,
@@ -46,6 +48,10 @@ export interface Systemzustand {
     abgleich: { offen: number; fehler: number };
   };
   fehler: { art: string; zeit: string | null; text: string }[];
+  /** Was gerade läuft (höchstens 10), mit Startzeit */
+  laufend: { art: string; seit: string | null }[];
+  uploads: LaufenderUpload[];
+  verbrauch: Verbrauch | null;
 }
 
 /** Platz auf dem Laufwerk eines Pfades; gibt es den Ordner (noch) nicht, zählt der nächste vorhandene darüber. */
@@ -99,6 +105,16 @@ async function datenbank(): Promise<Systemzustand['datenbank']> {
   }
 }
 
+async function laufendeAuftraege(): Promise<Systemzustand['laufend']> {
+  try {
+    const z = await db.selectFrom('auftrag').select(['art', 'gestartet_am']).where('status', '=', 'laeuft')
+      .orderBy('gestartet_am', 'asc').limit(10).execute();
+    return z.map((a) => ({ art: a.art, seit: a.gestartet_am ? new Date(a.gestartet_am).toISOString() : null }));
+  } catch {
+    return [];
+  }
+}
+
 async function arbeitUndFehler(): Promise<Pick<Systemzustand, 'arbeit' | 'fehler'>> {
   const leer = { offen: 0, fehler: 0 };
   try {
@@ -137,14 +153,16 @@ async function arbeitUndFehler(): Promise<Pick<Systemzustand, 'arbeit' | 'fehler
   }
 }
 
-export async function systemzustand(): Promise<Systemzustand> {
-  const [dbStand, bib, daten, ki, ffmpeg, arbeit] = await Promise.all([
+export async function systemzustand(benutzerId: string): Promise<Systemzustand> {
+  const [dbStand, bib, daten, ki, ffmpeg, arbeit, laufend, verbrauch] = await Promise.all([
     datenbank(),
     platz(config.bibliothekPfad),
     platz(config.datenPfad),
     config.kiUrls.length ? kiDienst() : Promise.resolve(null),
     ffmpegPruefen(),
     arbeitUndFehler(),
+    laufendeAuftraege(),
+    verbrauchMessen().catch(() => null),
   ]);
   return {
     version: config.version,
@@ -165,12 +183,56 @@ export async function systemzustand(): Promise<Systemzustand> {
     },
     ffmpeg: { vorhanden: ffmpeg.vorhanden, version: ffmpeg.version, hardware: videoHardwareStand() },
     ...arbeit,
+    laufend,
+    uploads: laufendeUploads(benutzerId, true),
+    verbrauch,
   };
+}
+
+/** Kurzfassung für die Statusanzeige in der Seitenleiste: läuft ein Upload, wartet Arbeit? Für alle Angemeldeten. */
+export interface Aktivitaet {
+  uploads: LaufenderUpload[];
+  arbeit: Record<'vorschau' | 'video' | 'ki' | 'abgleich', number>;
+}
+
+export async function aktivitaet(benutzerId: string, istAdmin: boolean): Promise<Aktivitaet> {
+  const { arbeit } = await arbeitUndFehler();
+  return {
+    uploads: laufendeUploads(benutzerId, istAdmin),
+    arbeit: { vorschau: arbeit.vorschau.offen, video: arbeit.video.offen, ki: arbeit.ki.offen, abgleich: arbeit.abgleich.offen },
+  };
+}
+
+/** Dateien, die nicht verarbeitet werden konnten, nochmals einreihen. Gibt zurück, wie viele es waren. */
+export async function fehlerWiederholen(): Promise<{ vorschau: number; video: number; ki: number }> {
+  const vorschau = await db.updateTable('medium').set({ vorschau_status: 'offen' })
+    .where('vorschau_status', '=', 'fehler').where('vermisst_seit', 'is', null).returning('id').execute();
+  const video = await db.updateTable('medium').set({ video_status: 'offen' })
+    .where('video_status', '=', 'fehler').where('vermisst_seit', 'is', null).returning('id').execute();
+  const ki = config.kiUrls.length
+    ? await db.updateTable('medium').set({ ki_status: 'offen' }).where('ki_status', '=', 'fehler').where('vermisst_seit', 'is', null).returning('id').execute()
+    : [];
+  await vieleEinreihen('vorschau', vorschau.map((m) => ({ id: m.id })));
+  await vieleEinreihen('video', video.map((m) => ({ id: m.id })));
+  // Die Liste «Letzte Fehler» beginnt von vorn
+  await db.deleteFrom('auftrag').where('status', '=', 'fehler').execute();
+  if (ki.length) kiWecken();
+  return { vorschau: vorschau.length, video: video.length, ki: ki.length };
 }
 
 export async function zustandRouten(app: FastifyInstance): Promise<void> {
   app.get('/system/zustand', async (req) => {
+    const b = nurAdmin(req);
+    return systemzustand(b.id);
+  });
+
+  app.get('/system/aktivitaet', async (req) => {
+    const b = angemeldet(req);
+    return aktivitaet(b.id, b.ist_admin);
+  });
+
+  app.post('/system/fehler-wiederholen', async (req) => {
     nurAdmin(req);
-    return systemzustand();
+    return fehlerWiederholen();
   });
 }
