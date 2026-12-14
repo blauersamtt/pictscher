@@ -1,7 +1,7 @@
 # Pictscher auf Unraid
 
-Pictscher braucht zwei Container: die **Datenbank** (PostgreSQL mit pgvector) und **Pictscher** selbst.
-Rechne mit etwa 15 Minuten.
+Pictscher ist **ein einziger Container**: Die Datenbank ist eingebaut und liegt im Daten-Ordner.
+Rechne mit etwa 10 Minuten.
 
 > Beispielwerte: Server `192.168.1.10`, Fotos in der Freigabe `Images`. Ersetze sie durch deine.
 
@@ -10,53 +10,62 @@ Rechne mit etwa 15 Minuten.
 Im Unraid-Terminal (oben rechts `>_`):
 
 ```sh
-mkdir -p /mnt/user/Images/Pictscher /mnt/user/appdata/pictscher/daten /mnt/user/appdata/pictscher/datenbank
+mkdir -p /mnt/user/Images/Pictscher /mnt/user/appdata/pictscher/daten
 chown -R 99:100 /mnt/user/Images/Pictscher /mnt/user/appdata/pictscher/daten
-openssl rand -hex 24
 ```
-
-Die letzte Zeile erzeugt ein zufälliges Passwort für die Datenbank. Kopiere es, du brauchst es zweimal.
 
 **Warum `chown`?** Pictscher läuft wie die meisten Unraid-Container als Benutzer `nobody` (99) in der Gruppe `users` (100).
 Legt Docker einen fehlenden Ordner selbst an, gehört er `root`, und Pictscher darf nicht hineinschreiben.
 Pictscher meldet das beim Start im Log mit genau diesem Befehl.
 
-## 2. Datenbank-Container
+## 2. Pictscher-Container
 
-Docker-Tab → **Add Container** (kein Template):
+Am einfachsten mit der Vorlage: Im Terminal
 
-| Feld | Wert |
-|---|---|
-| Name | `pictscher-datenbank` |
-| Repository | `pgvector/pgvector:pg18` |
-| Port | Container `5432` → Host `5433` |
-| Path | Container `/var/lib/postgresql` → Host `/mnt/user/appdata/pictscher/datenbank` |
-| Variable `POSTGRES_USER` | `pictscher` |
-| Variable `POSTGRES_DB` | `pictscher` |
-| Variable `POSTGRES_PASSWORD` | dein Passwort |
+```sh
+wget -qO /boot/config/plugins/dockerMan/templates-user/my-pictscher.xml https://raw.githubusercontent.com/blauersamtt/pictscher/main/docker/unraid/pictscher.xml
+```
 
-Port, Pfad und Variablen fügst du einzeln über **Add another Path, Port, Variable …** hinzu.
-Im Log sollte am Ende `database system is ready to accept connections` stehen.
+Dann Docker-Tab → **Add Container** → unter **Template** `pictscher` wählen, Pfade prüfen, **Apply**.
+Die Vorlage bringt auch das Pictscher-Logo für die Docker-Übersicht mit.
 
-## 3. Pictscher-Container
-
-Docker-Tab → **Add Container**, oben rechts **Advanced View** einschalten.
-Oder die Vorlage [`docker/unraid/pictscher.xml`](../docker/unraid/pictscher.xml) nach `/boot/config/plugins/dockerMan/templates-user/my-pictscher.xml` kopieren und unter **Template** auswählen.
+Oder von Hand: Docker-Tab → **Add Container**, oben rechts **Advanced View** einschalten.
 
 | Feld | Wert |
 |---|---|
 | Name | `pictscher` |
 | Repository | `ghcr.io/blauersamtt/pictscher:latest` |
+| Icon URL | `https://raw.githubusercontent.com/blauersamtt/pictscher/main/brand/assets/app-icon/pictscher-256.png` |
 | Extra Parameters | `--user 99:100` |
 | Port | Container `3210` → Host `3210` |
 | Path `/bibliothek` | `/mnt/user/Images/Pictscher` (Read/Write): hier liegen deine Pictscher-Fotos |
-| Path `/daten` | `/mnt/user/appdata/pictscher/daten` (Read/Write): Vorschaubilder, gerne auf dem Cache |
+| Path `/daten` | `/mnt/user/appdata/pictscher/daten` (Read/Write): Datenbank und Vorschaubilder, gerne auf dem Cache |
 | Path `/extern` | `/mnt/user/Images` (**Read Only**): bestehende Fotos zum Einbinden |
-| Variable `PZ_DATENBANK_URL` | `postgres://pictscher:PASSWORT@192.168.1.10:5433/pictscher` |
 | Variable `TZ` | `Europe/Zurich` |
 | Device `/dev/dri` | `/dev/dri`: Videos über die Grafikeinheit (Intel QuickSync) statt den Prozessor |
 
 Danach `http://192.168.1.10:3210` öffnen: Der Assistent führt durch die Einrichtung.
+
+**Eigene Datenbank?** Wer lieber einen eigenen PostgreSQL-Container betreibt, setzt die Variable
+`PZ_DATENBANK_URL` (z. B. `postgres://pictscher:PASSWORT@192.168.1.10:5433/pictscher`). Ohne sie nutzt Pictscher die eingebaute.
+
+## 3. Umsteigen: von zwei Containern auf einen
+
+Wer Pictscher vor Version 0.5.0 eingerichtet hat, hat noch einen zweiten Container `pictscher-datenbank`.
+Er läuft weiter wie bisher. So kommt alles in einen Container, ohne dass etwas verloren geht:
+
+1. Pictscher auf die neuste Version aktualisieren (Docker-Tab → **Update**).
+2. Im Unraid-Terminal die Datenbank in den Daten-Ordner sichern:
+
+   ```sh
+   docker exec pictscher-datenbank pg_dump -U pictscher -Fc pictscher > /mnt/user/appdata/pictscher/daten/umzug.dump
+   chown 99:100 /mnt/user/appdata/pictscher/daten/umzug.dump
+   ```
+
+3. Beim Pictscher-Container **Edit** → die Variable `PZ_DATENBANK_URL` mit dem Minus-Knopf entfernen → **Apply**.
+   Pictscher liest `umzug.dump` beim Start ein (das Log zeigt «Umzug fertig») und benennt die Datei in `umzug.dump.eingelesen` um.
+4. Pictscher öffnen und prüfen, ob alles da ist. Dann den Container `pictscher-datenbank` stoppen und löschen.
+   Der alte Ordner `/mnt/user/appdata/pictscher/datenbank` und die Datei `umzug.dump.eingelesen` können danach weg.
 
 ## KI-Container (optional, empfohlen)
 
@@ -77,7 +86,7 @@ Erkennt Gesichter, findet Fotos über Worte („Hund am Strand“) und liest Tex
 
 Beim ersten Start lädt die KI rund 1 GB Modelle. Den Fortschritt zeigt Pictscher unter **Einstellungen → KI**. Auf schwachen NAS dort den **Sparmodus** einschalten (rechnet nur nachts).
 
-## 4. Bestehende Fotos einbinden (z. B. PhotoPrism)
+## Bestehende Fotos einbinden (z. B. PhotoPrism)
 
 In Pictscher: **Einstellungen → Ordner auf dem NAS → Ordner einbinden**.
 

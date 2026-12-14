@@ -22,14 +22,14 @@ echo
 echo "  pictscher · Deine Fotos, in echten Ordnern, auf deinem NAS."
 echo
 
-ZIEL=$(frage "Installationsordner (Einstellungen, Datenbank, Vorschaubilder)" "$ZIEL")
+ZIEL=$(frage "Installationsordner (Datenbank, Vorschaubilder, Einstellungen)" "$ZIEL")
 [ -e "$ZIEL/docker-compose.yml" ] && fehler "In $ZIEL ist Pictscher schon installiert. Aktualisieren: cd $ZIEL && docker compose pull && docker compose up -d"
 FOTOS=$(frage "Wo sollen deine Fotos liegen?" "$ZIEL/fotos")
 PORT=$(frage "Port im Heimnetz" "3210")
 UID_=$(frage "Wem gehören die Dateien (Benutzer-ID)?" "$(id -u)")
 GID_=$(frage "Gruppen-ID" "$(id -g)")
 
-mkdir -p "$ZIEL/daten" "$ZIEL/datenbank" "$ZIEL/extern" "$ZIEL/ki-modelle" "$FOTOS"
+mkdir -p "$ZIEL/daten" "$ZIEL/extern" "$ZIEL/ki-modelle" "$FOTOS"
 chown "$UID_:$GID_" "$ZIEL/daten" "$ZIEL/extern" "$ZIEL/ki-modelle" "$FOTOS" 2>/dev/null \
   || sag "Hinweis: Besitzer der Ordner konnte nicht gesetzt werden (evtl. mit sudo ausführen)."
 
@@ -37,18 +37,14 @@ sag "Lade docker-compose.yml …"
 if command -v curl >/dev/null 2>&1; then curl -fsSL "$QUELLE/docker-compose.yml" -o "$ZIEL/docker-compose.yml"
 else wget -qO "$ZIEL/docker-compose.yml" "$QUELLE/docker-compose.yml"; fi
 
-# Zufälliges Datenbank-Passwort, wird nur in der .env auf dem NAS gespeichert
-PASSWORT=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
-# Ebenso ein Schlüssel, damit nur Pictscher die KI benutzen kann
+# Zufälliger Schlüssel, damit nur Pictscher die KI benutzen kann (bleibt in der .env auf dem NAS)
 KI_SCHLUESSEL=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 umask 077
 cat >"$ZIEL/.env" <<EOF
 PZ_FOTOS=$FOTOS
 PZ_DATEN=./daten
-PZ_DATENBANK=./datenbank
 PZ_EXTERN=./extern
 PZ_KI_MODELLE=./ki-modelle
-PZ_DB_PASSWORT=$PASSWORT
 PZ_KI_SCHLUESSEL=$KI_SCHLUESSEL
 PZ_UID=$UID_
 PZ_GID=$GID_

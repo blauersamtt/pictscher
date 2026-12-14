@@ -23,3 +23,8 @@ EXPOSE 3003
 USER 99:100
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://localhost:3003/status')" || exit 1
 CMD ["python", "-m", "pictscher_ki.main"]
+
+# Logo in der Docker-Übersicht von Unraid, auch ohne Vorlage
+LABEL org.opencontainers.image.title="Pictscher KI" \
+      org.opencontainers.image.source="https://github.com/blauersamtt/pictscher" \
+      net.unraid.docker.icon="https://raw.githubusercontent.com/blauersamtt/pictscher/main/brand/assets/app-icon/pictscher-256.png"
