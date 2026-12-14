@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { get, gesichtUrl, grosserBildschirm, originalUrl, patch, post, videoUrl, vorschauUrl } from './api';
 	import Diashow from './Diashow.svelte';
+	import { menueZeigen } from './rechtsklick.svelte';
 	import { bytes, datumZeit } from './format';
 	import Symbol from './Symbol.svelte';
 	import type { Krume, MediumDetails, MediumKurz } from './typen';
@@ -15,8 +16,16 @@
 		medien,
 		index = $bindable(null),
 		darfLoeschen = false,
+		still = false,
 		diashowAb = $bindable(null)
-	}: { medien: MediumKurz[]; index?: number | null; darfLoeschen?: boolean; diashowAb?: number | null } = $props();
+	}: {
+		medien: MediumKurz[];
+		index?: number | null;
+		darfLoeschen?: boolean;
+		/** Nach dem Löschen nicht alles neu laden lassen (die Liste dahinter nimmt das Foto selbst heraus). */
+		still?: boolean;
+		diashowAb?: number | null;
+	} = $props();
 
 	// Auf 4K-Fernsehern und Beamern: erst die normale Vorschau zeigen, dann die scharfe 4K-Fassung nachladen
 	const scharfLaden = grosserBildschirm();
@@ -112,15 +121,35 @@
 		if (!m || index === null) return;
 		if (!confirm(t('„{name}“ in den Papierkorb legen?', { name: m.dateiname }))) return;
 		try {
-			await post('/medien/loeschen', { ids: [m.id] });
+			const r = await post<{ anzahl: number }>('/medien/loeschen', { ids: [m.id] });
+			if (r.anzahl === 0) {
+				melden(t('Hier darfst du nichts löschen: die Fotos liegen in Ordnern, die du nur ansehen darfst.'));
+				return;
+			}
 			const i = index;
 			medien.splice(i, 1);
 			index = medien.length ? Math.min(i, medien.length - 1) : null;
 			melden(t('In den Papierkorb gelegt.'));
-			geaendert();
+			if (!still) geaendert();
 		} catch (f) {
 			fehlerMelden(f);
 		}
+	}
+
+	/** Rechtsklick aufs grosse Bild: dieselben Dinge wie oben in der Leiste. */
+	function bildMenue(e: MouseEvent) {
+		if (!m || index === null) return;
+		if ((e.target as HTMLElement).closest('button, a')) return;
+		menueZeigen(e, [
+			{ text: m.favorit ? t('Kein Favorit mehr') : t('Als Favorit'), symbol: 'stern', aktion: favorit },
+			{ text: t('Diashow'), symbol: 'diashow', aktion: () => (diashowAb = index) },
+			{ text: t('Original herunterladen'), symbol: 'herunterladen', href: originalUrl(m.id, true) },
+			{ text: infoOffen ? t('Infos ausblenden') : t('Infos zeigen'), symbol: 'info', aktion: () => (infoOffen = !infoOffen) },
+			'trenner',
+			darfLoeschen && { text: t('In den Papierkorb'), symbol: 'papierkorb', gefahr: true, aktion: weg },
+			'trenner',
+			{ text: t('Schliessen'), symbol: 'schliessen', aktion: schliessen }
+		]);
 	}
 
 	function taste(e: KeyboardEvent) {
@@ -172,7 +201,7 @@
 			</div>
 		</header>
 
-		<div class="buehne">
+		<div class="buehne" role="presentation" oncontextmenu={bildMenue}>
 			{#key m.id}
 				{#if m.art === 'video'}
 					<!-- svelte-ignore a11y_media_has_caption -->

@@ -4,6 +4,7 @@
 	import Betrachter from '../../lib/Betrachter.svelte';
 	import { anzahl } from '../../lib/format';
 	import Karte from '../../lib/Karte.svelte';
+	import { menueZeigen } from '../../lib/rechtsklick.svelte';
 	import { spracheZustand, t } from '../../lib/sprache.svelte';
 	import type { MediumKurz } from '../../lib/typen';
 	import { fehlerMelden } from '../../lib/zustand.svelte';
@@ -62,7 +63,15 @@
 		<h2>{t('Alle Orte')}</h2>
 		<div class="orte">
 			{#each orte as o (o.land + (o.ort ?? ''))}
-				<button class="ort" onclick={() => goto(`/suche?q=${encodeURIComponent(o.ort ?? o.landName)}`)}>
+				<button
+					class="ort"
+					onclick={() => goto(`/suche?q=${encodeURIComponent(o.ort ?? o.landName)}`)}
+					oncontextmenu={(e) =>
+						menueZeigen(e, [
+							{ text: t('Fotos von hier zeigen'), symbol: 'oeffnen', aktion: () => goto(`/suche?q=${encodeURIComponent(o.ort ?? o.landName)}`) },
+							{ text: t('In neuem Tab öffnen'), symbol: 'oeffnen', aktion: () => window.open(`/suche?q=${encodeURIComponent(o.ort ?? o.landName)}`, '_blank') }
+						])}
+				>
 					<img src={vorschauUrl({ id: o.titelId })} alt="" loading="lazy" />
 					<span class="name">{o.ort ?? o.landName}</span>
 					<span class="leise klein">{o.ort ? `${o.landName} · ` : ''}{anzahl(o.anzahl, 'Foto', 'Fotos')}</span>

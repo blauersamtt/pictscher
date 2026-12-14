@@ -2,7 +2,10 @@
 	import Symbol from './Symbol.svelte';
 	import { untrack } from 'svelte';
 	import { get } from './api';
+	import Auswahlleiste from './Auswahlleiste.svelte';
 	import Betrachter from './Betrachter.svelte';
+	import { FotoAktionen } from './fotoaktionen.svelte';
+	import { menueZeigen } from './rechtsklick.svelte';
 	import { anzahl, monat, monatVon } from './format';
 	import Fotoraster from './Fotoraster.svelte';
 	import GroessenRegler from './GroessenRegler.svelte';
@@ -20,6 +23,23 @@
 	let offen: number | null = $state(null);
 	let dia: number | null = $state(null);
 	let ende: HTMLDivElement | undefined = $state();
+
+	const aktionen = new FotoAktionen({
+		medien: () => medien,
+		oeffnen: (i) => (offen = i),
+		// Gelöschtes nur aus der Liste nehmen, damit man nicht wieder oben landet
+		weg: (ids) => (medien = medien.filter((m) => !ids.includes(m.id)))
+	});
+
+	/** Rechtsklick neben die Fotos */
+	function seitenMenue(e: MouseEvent) {
+		if ((e.target as HTMLElement).closest('a, button, input, textarea, select')) return;
+		menueZeigen(e, [
+			medien.length > 0 && { text: t('Diashow'), symbol: 'diashow', aktion: () => (dia = 0) },
+			medien.length > 0 && { text: t('Alle auswählen'), symbol: 'auswahl', aktion: () => aktionen.alleWaehlen() },
+			aktionen.auswahl.length > 0 && { text: t('Auswahl aufheben'), symbol: 'auswahl', aktion: () => aktionen.fertig() }
+		]);
+	}
 
 	const gruppen = $derived.by(() => {
 		const g: { schluessel: string; start: number; medien: MediumKurz[] }[] = [];
@@ -79,18 +99,33 @@
 	});
 </script>
 
-<main use:kachelRad style:--kachel={kachelStil()}>
+<main use:kachelRad style:--kachel={kachelStil()} oncontextmenu={seitenMenue}>
 	<header>
 		<h1>{favoriten ? t('Favoriten') : t('Zeitleiste')}</h1>
 		<p class="leise">{medien.length ? anzahl(medien.length, 'Foto', 'Fotos') + (mehr ? '+' : '') : ''}</p>
-		{#if medien.length}<button class="knopf" onclick={() => (dia = 0)} title={t('Diashow')}><Symbol name="diashow" groesse={18} /><span class="text">{t('Diashow')}</span></button>{/if}
+		{#if medien.length}
+			<button class="knopf" onclick={() => (dia = 0)} title={t('Diashow')}><Symbol name="diashow" groesse={18} /><span class="text">{t('Diashow')}</span></button>
+			<button
+				class="knopf still rund"
+				class:an={aktionen.auswaehlen}
+				onclick={() => (aktionen.auswaehlen ? aktionen.fertig() : (aktionen.auswaehlen = true))}
+				title={t('Auswählen')}
+				aria-pressed={aktionen.auswaehlen}><Symbol name="auswahl" groesse={18} /></button
+			>
+		{/if}
 	</header>
 	{#if medien.length}<div class="regler"><GroessenRegler /></div>{/if}
 
 	{#each gruppen as g (g.schluessel)}
 		<section>
 			<h2>{g.schluessel === 'Ohne Datum' ? t('Ohne Datum') : monat(g.schluessel)}</h2>
-			<Fotoraster medien={g.medien} oeffnen={(i) => (offen = g.start + i)} />
+			<Fotoraster
+				medien={g.medien}
+				bind:auswahl={aktionen.auswahl}
+				auswaehlen={aktionen.auswaehlen}
+				oeffnen={(i) => (offen = g.start + i)}
+				kontextmenue={(e, i) => aktionen.menue(e, g.medien[i], g.start + i)}
+			/>
 		</section>
 	{/each}
 
@@ -103,12 +138,20 @@
 	<div bind:this={ende} class="ende">{laedt ? t('Lädt …') : ''}</div>
 </main>
 
-<Betrachter {medien} bind:index={offen} bind:diashowAb={dia} />
+<Betrachter {medien} bind:index={offen} bind:diashowAb={dia} darfLoeschen still />
+<Auswahlleiste {aktionen} />
 
 <style>
 	header > .knopf {
-		margin-left: auto;
 		align-self: center;
+	}
+	header > .knopf:first-of-type {
+		margin-left: auto;
+	}
+	.knopf.an {
+		background: var(--pz-akzent);
+		border-color: var(--pz-akzent);
+		color: var(--pz-akzent-text);
 	}
 	main {
 		padding: 28px 32px 80px;

@@ -2,6 +2,7 @@
 	import { get, loeschen, post } from '../../lib/api';
 	import { anzahl, zeitpunkt } from '../../lib/format';
 	import { t } from '../../lib/sprache.svelte';
+	import { menueZeigen } from '../../lib/rechtsklick.svelte';
 	import Symbol from '../../lib/Symbol.svelte';
 	import { bereicheLaden, fehlerMelden, geaendert, melden } from '../../lib/zustand.svelte';
 
@@ -53,6 +54,14 @@
 	}
 
 	const name = (e: Eintrag) => e.urspruenglicher_pfad.split('/').at(-1);
+
+	function menue(ev: MouseEvent, e: Eintrag) {
+		menueZeigen(ev, [
+			{ text: t('Zurückholen'), symbol: 'wiederherstellen', aktion: () => void zurueck(e) },
+			'trenner',
+			{ text: t('Endgültig löschen'), symbol: 'papierkorb', gefahr: true, aktion: () => void endgueltig(e) }
+		]);
+	}
 	const tageBis = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000));
 </script>
 
@@ -72,7 +81,7 @@
 	{:else}
 		<ul>
 			{#each eintraege as e (e.id)}
-				<li class="panel">
+				<li class="panel" oncontextmenu={(ev) => menue(ev, e)}>
 					<Symbol name={e.ist_ordner ? 'ordner' : 'bild'} />
 					<div class="was">
 						<b>{name(e)}</b>
