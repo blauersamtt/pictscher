@@ -1,6 +1,6 @@
-# Pictscher: Server und Weboberfläche in einem Image (amd64 und arm64).
-# Die Datenbank (PostgreSQL) läuft als eigener Container, die KI optional als dritter (ki/Dockerfile),
-# siehe docker/docker-compose.yml.
+# Pictscher: Server, Weboberfläche und Datenbank in einem Image (amd64 und arm64).
+# Die Datenbank (PostgreSQL 18) startet docker/start.mjs im selben Container, ausser PZ_DATENBANK_URL zeigt auf
+# eine eigene. Die KI läuft optional als zweiter Container (ki/Dockerfile), siehe docker/docker-compose.yml.
 
 # ── 1. Bauen ──
 FROM node:24-bookworm-slim AS bau
@@ -37,13 +37,18 @@ RUN npm ci --omit=dev --workspace server --include-workspace-root --no-audit --n
 FROM node:24-bookworm-slim
 # ffmpeg: Videos; perl: exiftool (Metadaten); tini: sauberes Beenden
 # Grafiktreiber (nur amd64): Intel QuickSync (iHD) und AMD (Mesa), damit Videos nicht den Prozessor belasten
+# PostgreSQL 18 aus dem offiziellen Postgres-Paketarchiv (Debian selbst hat nur 15); libnss-wrapper für --user 99:100
 RUN treiber=""; \
     if [ "$(dpkg --print-architecture)" = amd64 ]; then \
       sed -i 's/^Components: main$/Components: main non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources; \
       treiber="intel-media-va-driver-non-free mesa-va-drivers"; \
     fi \
  && apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg perl tini ca-certificates $treiber \
+ && apt-get install -y --no-install-recommends postgresql-common ca-certificates \
+ && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+ && echo "create_main_cluster = false" >> /etc/postgresql-common/createcluster.conf \
+ && apt-get install -y --no-install-recommends ffmpeg perl tini libnss-wrapper postgresql-18 $treiber \
+ && /usr/lib/postgresql/18/bin/postgres --version \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -59,6 +64,7 @@ COPY --from=bau /app/server/migrations server/migrations
 COPY --from=bau /app/server/package.json server/package.json
 COPY --from=bau /app/web/build web
 COPY --from=bau /app/orte.tsv server/orte.tsv
+COPY docker/start.mjs start.mjs
 COPY LICENSE README.md ./
 
 RUN mkdir -p /bibliothek /daten /extern
@@ -66,13 +72,15 @@ RUN mkdir -p /bibliothek /daten /extern
 VOLUME ["/bibliothek", "/daten"]
 EXPOSE 3210
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PZ_PORT||3210)+'/api/einrichtung').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["node", "server/dist/main.js"]
+CMD ["node", "start.mjs"]
 
 LABEL org.opencontainers.image.title="Pictscher" \
       org.opencontainers.image.description="Deine Fotos in echten Ordnern, auf deinem NAS." \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
-      org.opencontainers.image.source="https://github.com/blauersamtt/pictscher"
+      org.opencontainers.image.source="https://github.com/blauersamtt/pictscher" \
+      net.unraid.docker.icon="https://raw.githubusercontent.com/blauersamtt/pictscher/main/brand/assets/app-icon/pictscher-256.png" \
+      net.unraid.docker.webui="http://[IP]:[PORT:3210]/"

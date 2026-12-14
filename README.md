@@ -46,7 +46,7 @@ Pictscher is only reachable on your home network and through a VPN like Tailscal
 curl -fsSL https://raw.githubusercontent.com/blauersamtt/pictscher/main/docker/install.sh | sh
 ```
 
-The script asks for your photo folder, creates [`docker-compose.yml`](docker/docker-compose.yml) plus `.env` and starts Pictscher with its database. Then open `http://<NAS-address>:3210`: a wizard guides you through the setup.
+The script asks for your photo folder, creates [`docker-compose.yml`](docker/docker-compose.yml) plus `.env` and starts Pictscher. The database is built into the Pictscher container (stored in the data folder), so there is no separate database container. Then open `http://<NAS-address>:3210`: a wizard guides you through the setup.
 
 **Unraid:** step-by-step guide in [`docs/UNRAID.md`](docs/UNRAID.md) (German), templates in [`docker/unraid/`](docker/unraid/).
 

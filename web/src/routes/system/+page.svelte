@@ -123,7 +123,7 @@
 			detail: z.datenbank.version ? `PostgreSQL ${z.datenbank.version}` : undefined,
 			loesung: z.datenbank.erreichbar
 				? undefined
-				: t('In Unraid unter Docker den Container der Datenbank (pictscher-datenbank) starten. Startet er nicht, zeigt sein Log den Grund (Symbol anklicken → Logs).'),
+				: t('In Unraid unter Docker den Pictscher-Container neu starten (bei einer eigenen Datenbank deren Container). Klappt es nicht, zeigt das Log den Grund (Symbol anklicken → Logs).'),
 			symbol: 'duplikat'
 		});
 		for (const s of z.speicher) liste.push(speicherPruefung(s));
