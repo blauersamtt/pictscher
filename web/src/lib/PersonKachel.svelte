@@ -1,14 +1,36 @@
 <script lang="ts">
-	import { gesichtUrl } from './api';
+	import { goto } from '$app/navigation';
+	import { gesichtUrl, patch } from './api';
 	import { anzahl } from './format';
+	import { menueZeigen } from './rechtsklick.svelte';
 	import { t } from './sprache.svelte';
 	import type { Person } from './typen';
+	import { fehlerMelden, geaendert, melden } from './zustand.svelte';
 
 	/** Rundes Gesicht mit Name und Anzahl Fotos; führt zur Seite der Person. */
 	let { person, klein = false }: { person: Person; klein?: boolean } = $props();
+
+	async function verstecken() {
+		try {
+			await patch(`/leute/${person.id}`, { versteckt: !person.versteckt });
+			melden(person.versteckt ? t('Wieder sichtbar.') : t('Versteckt. Unter „Versteckte zeigen“ findest du die Person wieder.'));
+			geaendert();
+		} catch (f) {
+			fehlerMelden(f);
+		}
+	}
+
+	function menue(e: MouseEvent) {
+		menueZeigen(e, [
+			{ text: t('Öffnen'), symbol: 'oeffnen', aktion: () => goto(`/leute/${person.id}`) },
+			{ text: t('In neuem Tab öffnen'), symbol: 'oeffnen', aktion: () => window.open(`/leute/${person.id}`, '_blank') },
+			'trenner',
+			{ text: person.versteckt ? t('Wieder zeigen') : t('Verstecken'), symbol: 'auge', aktion: () => void verstecken() }
+		]);
+	}
 </script>
 
-<a class="person" class:klein class:versteckt={person.versteckt} href="/leute/{person.id}">
+<a class="person" class:klein class:versteckt={person.versteckt} href="/leute/{person.id}" oncontextmenu={menue}>
 	<img src={gesichtUrl(person.gesichtId)} alt="" loading="lazy" />
 	<span class="name" class:leise={!person.name}>{person.name ?? t('Unbenannt')}</span>
 	{#if !klein}<span class="leise anzahl">{anzahl(person.anzahl, 'Foto', 'Fotos')}</span>{/if}

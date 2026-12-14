@@ -2,7 +2,9 @@
 	import Symbol from '../../lib/Symbol.svelte';
 	import { page } from '$app/state';
 	import { get } from '../../lib/api';
+	import Auswahlleiste from '../../lib/Auswahlleiste.svelte';
 	import Betrachter from '../../lib/Betrachter.svelte';
+	import { FotoAktionen } from '../../lib/fotoaktionen.svelte';
 	import { anzahl } from '../../lib/format';
 	import Fotoraster from '../../lib/Fotoraster.svelte';
 	import PersonKachel from '../../lib/PersonKachel.svelte';
@@ -20,6 +22,15 @@
 	let laedt = $state(false);
 	let offen: number | null = $state(null);
 	let dia: number | null = $state(null);
+
+	const aktionen = new FotoAktionen({
+		medien: () => medien,
+		oeffnen: (i) => (offen = i),
+		weg: (ids) => {
+			genau = medien.slice(0, genau).filter((m) => !ids.includes(m.id)).length;
+			medien = medien.filter((m) => !ids.includes(m.id));
+		}
+	});
 
 	let lauf = 0;
 	$effect(() => {
@@ -68,11 +79,21 @@
 	{#if medien.length}
 		{#if genau > 0 && genau < medien.length}
 			<h2>{t('Genaue Treffer')}</h2>
-			<Fotoraster medien={medien.slice(0, genau)} oeffnen={(i) => (offen = i)} />
+			<Fotoraster
+				medien={medien.slice(0, genau)}
+				bind:auswahl={aktionen.auswahl}
+				oeffnen={(i) => (offen = i)}
+				kontextmenue={(e, i) => aktionen.menue(e, medien[i], i)}
+			/>
 			<h2>{t('Ähnlich')}</h2>
-			<Fotoraster medien={medien.slice(genau)} oeffnen={(i) => (offen = genau + i)} />
+			<Fotoraster
+				medien={medien.slice(genau)}
+				bind:auswahl={aktionen.auswahl}
+				oeffnen={(i) => (offen = genau + i)}
+				kontextmenue={(e, i) => aktionen.menue(e, medien[genau + i], genau + i)}
+			/>
 		{:else}
-			<Fotoraster {medien} oeffnen={(i) => (offen = i)} />
+			<Fotoraster {medien} bind:auswahl={aktionen.auswahl} oeffnen={(i) => (offen = i)} kontextmenue={(e, i) => aktionen.menue(e, medien[i], i)} />
 		{/if}
 	{:else if q && !laedt}
 		<div class="leer">
@@ -88,7 +109,8 @@
 	{/if}
 </main>
 
-<Betrachter {medien} bind:index={offen} bind:diashowAb={dia} />
+<Betrachter {medien} bind:index={offen} bind:diashowAb={dia} darfLoeschen still />
+<Auswahlleiste {aktionen} />
 
 <style>
 	header > .knopf {

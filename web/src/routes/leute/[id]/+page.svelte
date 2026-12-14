@@ -2,7 +2,9 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { get, gesichtUrl, patch, post } from '../../../lib/api';
+	import Auswahlleiste from '../../../lib/Auswahlleiste.svelte';
 	import Betrachter from '../../../lib/Betrachter.svelte';
+	import { FotoAktionen } from '../../../lib/fotoaktionen.svelte';
 	import Dialog from '../../../lib/Dialog.svelte';
 	import { anzahl } from '../../../lib/format';
 	import Fotoraster from '../../../lib/Fotoraster.svelte';
@@ -21,6 +23,12 @@
 	let dia: number | null = $state(null);
 	let zusammenOffen = $state(false);
 	let andere: Person[] = $state([]);
+
+	const aktionen = new FotoAktionen({
+		medien: () => medien,
+		oeffnen: (i) => (offen = i),
+		weg: (ids) => (medien = medien.filter((m) => !ids.includes(m.id)))
+	});
 
 	$effect(() => {
 		void zustand.aenderung;
@@ -99,11 +107,12 @@
 				</div>
 			</div>
 		</header>
-		<Fotoraster {medien} oeffnen={(i) => (offen = i)} />
+		<Fotoraster {medien} bind:auswahl={aktionen.auswahl} oeffnen={(i) => (offen = i)} kontextmenue={(e, i) => aktionen.menue(e, medien[i], i)} />
 	{/if}
 </main>
 
-<Betrachter {medien} bind:index={offen} bind:diashowAb={dia} />
+<Betrachter {medien} bind:index={offen} bind:diashowAb={dia} darfLoeschen still />
+<Auswahlleiste {aktionen} />
 
 {#if person}
 	<Dialog titel={t('Mit wem zusammenführen?')} bind:offen={zusammenOffen}>

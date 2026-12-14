@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { get, post } from '../../lib/api';
+	import { get, originalUrl, post } from '../../lib/api';
 	import Betrachter from '../../lib/Betrachter.svelte';
 	import { anzahl, datumZeit } from '../../lib/format';
 	import Fotoraster from '../../lib/Fotoraster.svelte';
+	import { menueZeigen } from '../../lib/rechtsklick.svelte';
 	import { t } from '../../lib/sprache.svelte';
 	import type { MediumKurz } from '../../lib/typen';
 	import { fehlerMelden, geaendert, melden, zustand } from '../../lib/zustand.svelte';
@@ -35,6 +36,23 @@
 
 	const gewaehlt = $derived(auswahl.flat());
 
+	/** Rechtsklick auf ein Foto einer Gruppe */
+	function fotoMenue(e: MouseEvent, gi: number, i: number) {
+		const m = gruppen[gi]?.medien[i];
+		if (!m) return;
+		const drin = auswahl[gi]?.includes(m.id);
+		menueZeigen(e, [
+			{ text: t('Öffnen'), symbol: 'oeffnen', aktion: () => (offen = { gruppe: gi, index: i }) },
+			{ text: t('Original herunterladen'), symbol: 'herunterladen', href: originalUrl(m.id, true) },
+			'trenner',
+			{
+				text: drin ? t('Behalten') : t('Wegräumen'),
+				symbol: drin ? 'haken' : 'papierkorb',
+				aktion: () => (auswahl[gi] = drin ? auswahl[gi].filter((x) => x !== m.id) : [...(auswahl[gi] ?? []), m.id])
+			}
+		]);
+	}
+
 	async function wegraeumen() {
 		if (!gewaehlt.length) return;
 		try {
@@ -66,7 +84,13 @@
 				{g.art === 'gleich' ? t('Gleiche Datei') : t('Fast gleich')}
 				<span class="leise">· {anzahl(g.medien.length, 'Foto', 'Fotos')}{g.medien[0]?.aufgenommen_am ? ` · ${datumZeit(g.medien[0].aufgenommen_am)}` : ''}</span>
 			</h2>
-			<Fotoraster medien={g.medien} bind:auswahl={auswahl[gi]} auswaehlen oeffnen={(i) => (offen = { gruppe: gi, index: i })} />
+			<Fotoraster
+				medien={g.medien}
+				bind:auswahl={auswahl[gi]}
+				auswaehlen
+				oeffnen={(i) => (offen = { gruppe: gi, index: i })}
+				kontextmenue={(e, i) => fotoMenue(e, gi, i)}
+			/>
 		</section>
 	{/each}
 
