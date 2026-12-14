@@ -5,6 +5,7 @@
 #   3. eigene Datenbank (zweiter Container) über PZ_DATENBANK_URL
 #   4. Umzug: Sicherung der eigenen Datenbank als umzug.dump einlesen
 # Aufruf: docker/image-test.sh <image>
+# Die Testordner gehören 99:100 oder root (Datenbank-Ordner 0700): Dateiprüfungen darum mit sudo.
 set -eu
 IMAGE="$1"
 T="$(mktemp -d)"
@@ -57,7 +58,7 @@ docker logs pz-test 2>&1 | grep -q "Lege die Datenbank" || fehler "Datenbank wur
 docker restart -t 20 pz-test >/dev/null
 bereit
 [ "$(docker logs pz-test 2>&1 | grep -c 'Lege die Datenbank')" = 1 ] || fehler "Datenbank nach Neustart neu angelegt"
-[ -f "$T/a/daten/datenbank/PG_VERSION" ] || fehler "Datenbank liegt nicht unter /daten/datenbank"
+sudo test -f "$T/a/daten/datenbank/PG_VERSION" || fehler "Datenbank liegt nicht unter /daten/datenbank"
 stoppen
 echo "ok"
 
@@ -74,19 +75,19 @@ for _ in $(seq 1 60); do docker exec pz-test-db pg_isready -U pictscher -d picts
 ordner c 99:100
 starten c 99:100 -e PZ_DATENBANK_URL=postgres://pictscher:geheim@pz-test-db:5432/pictscher
 bereit
-[ ! -e "$T/c/daten/datenbank" ] || fehler "Eingebaute Datenbank trotz PZ_DATENBANK_URL angelegt"
+! sudo test -e "$T/c/daten/datenbank" || fehler "Eingebaute Datenbank trotz PZ_DATENBANK_URL angelegt"
 stoppen
 echo "ok"
 
 echo "── 4. Umzug mit umzug.dump"
 ordner d 99:100
-docker exec pz-test-db pg_dump -U pictscher -Fc pictscher > "$T/umzug.dump"
+docker exec pz-test-db pg_dump -U pictscher -Fc pictscher | sudo tee "$T/umzug.dump" >/dev/null
 sudo cp "$T/umzug.dump" "$T/d/daten/umzug.dump"
 sudo chown 99:100 "$T/d/daten/umzug.dump"
 starten d 99:100
 bereit
 docker logs pz-test 2>&1 | grep -q "Umzug fertig" || fehler "Umzug nicht gemeldet"
-[ -f "$T/d/daten/umzug.dump.eingelesen" ] || fehler "umzug.dump nicht umbenannt"
+sudo test -f "$T/d/daten/umzug.dump.eingelesen" || fehler "umzug.dump nicht umbenannt"
 tabellen=$(docker exec pz-test-db psql -U pictscher -d pictscher -tAc "select count(*) from information_schema.tables where table_schema='public'")
 echo "Tabellen in der alten Datenbank: $tabellen"
 stoppen
