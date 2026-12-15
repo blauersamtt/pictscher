@@ -22,6 +22,43 @@ class Regel {
       Regel(wlan: _wann(j?['wlan'] as String?, Wann.immer), mobil: _wann(j?['mobil'] as String?, Wann.laden));
 }
 
+/// Ein Zeitfenster fürs Backup, z. B. 22:00–06:00 an allen Tagen.
+/// [von] und [bis] in Minuten seit Mitternacht; [bis] <= [von] heisst: über Mitternacht (gleich = 24 Stunden).
+/// [tage]: Wochentage wie [DateTime.weekday] (1 = Montag … 7 = Sonntag), an denen das Fenster beginnt.
+class Zeitfenster {
+  Zeitfenster({this.von = 22 * 60, this.bis = 6 * 60, Set<int>? tage}) : tage = tage ?? {1, 2, 3, 4, 5, 6, 7};
+  int von, bis;
+  Set<int> tage;
+
+  static int _vorher(int tag) => tag == 1 ? 7 : tag - 1;
+
+  /// Liegt [t] in diesem Fenster?
+  bool enthaelt(DateTime t) {
+    final m = t.hour * 60 + t.minute;
+    if (von < bis) return tage.contains(t.weekday) && m >= von && m < bis;
+    // Über Mitternacht: der Abend gehört zum Starttag, der Morgen zum Tag davor
+    return (tage.contains(t.weekday) && m >= von) || (tage.contains(_vorher(t.weekday)) && m < bis);
+  }
+
+  /// Nächster Beginn dieses Fensters ab [t] (innerhalb einer Woche), sonst null.
+  DateTime? naechsterBeginn(DateTime t) {
+    if (tage.isEmpty) return null;
+    for (var i = 0; i <= 7; i++) {
+      // Mit Stunde und Minute statt + Duration: bleibt auch bei der Zeitumstellung richtig
+      final beginn = DateTime(t.year, t.month, t.day + i, von ~/ 60, von % 60);
+      if (tage.contains(beginn.weekday) && beginn.isAfter(t)) return beginn;
+    }
+    return null;
+  }
+
+  Map<String, dynamic> zuJson() => {'von': von, 'bis': bis, 'tage': (tage.toList()..sort())};
+  factory Zeitfenster.aus(Map<String, dynamic> j) => Zeitfenster(
+        von: ((j['von'] as num?)?.toInt() ?? 22 * 60).clamp(0, 24 * 60 - 1),
+        bis: ((j['bis'] as num?)?.toInt() ?? 6 * 60).clamp(0, 24 * 60 - 1),
+        tage: ((j['tage'] as List?) ?? const [1, 2, 3, 4, 5, 6, 7]).map((t) => (t as num).toInt()).where((t) => t >= 1 && t <= 7).toSet(),
+      );
+}
+
 /// Einstellung pro Handy-Album. Ohne eigenes Ziel: `Backup/<Name>/Jahr/Monat`.
 class AlbumWahl {
   AlbumWahl({this.aktiv = false, this.zielId, this.zielName, this.nachMonat = true});
@@ -38,19 +75,43 @@ class AlbumWahl {
 }
 
 class BackupEinstellungen {
-  BackupEinstellungen({this.aktiv = false, Regel? fotos, Regel? videos, Map<String, AlbumWahl>? alben})
+  BackupEinstellungen(
+      {this.aktiv = false, Regel? fotos, Regel? videos, Map<String, AlbumWahl>? alben, this.nurZuZeiten = false, List<Zeitfenster>? zeiten})
       : fotos = fotos ?? Regel(),
         videos = videos ?? Regel(),
-        alben = alben ?? {};
+        alben = alben ?? {},
+        zeiten = zeiten ?? [];
   bool aktiv;
   Regel fotos, videos;
   Map<String, AlbumWahl> alben;
+
+  /// Automatisches Backup nur in den [zeiten] (sonst jederzeit). «Jetzt sichern» geht immer.
+  bool nurZuZeiten;
+  List<Zeitfenster> zeiten;
+
+  /// Darf das automatische Backup zur Zeit [t] laufen? Ohne gültige Zeiten: immer.
+  bool zeitErlaubt(DateTime t) {
+    final gueltig = zeiten.where((z) => z.tage.isNotEmpty);
+    return !nurZuZeiten || gueltig.isEmpty || gueltig.any((z) => z.enthaelt(t));
+  }
+
+  /// Wann das nächste Zeitfenster beginnt (für «Wartet bis …»).
+  DateTime? naechsteZeit(DateTime t) {
+    DateTime? beste;
+    for (final z in zeiten) {
+      final b = z.naechsterBeginn(t);
+      if (b != null && (beste == null || b.isBefore(beste))) beste = b;
+    }
+    return beste;
+  }
 
   Map<String, dynamic> zuJson() => {
         'aktiv': aktiv,
         'fotos': fotos.zuJson(),
         'videos': videos.zuJson(),
         'alben': alben.map((k, v) => MapEntry(k, v.zuJson())),
+        'nurZuZeiten': nurZuZeiten,
+        'zeiten': [for (final z in zeiten) z.zuJson()],
       };
   factory BackupEinstellungen.aus(Map<String, dynamic> j) => BackupEinstellungen(
         aktiv: j['aktiv'] == true,
@@ -58,6 +119,8 @@ class BackupEinstellungen {
         videos: Regel.aus(j['videos'] as Map<String, dynamic>?),
         alben: ((j['alben'] as Map?) ?? {})
             .map((k, v) => MapEntry(k as String, AlbumWahl.aus(v as Map<String, dynamic>))),
+        nurZuZeiten: j['nurZuZeiten'] == true,
+        zeiten: [for (final z in (j['zeiten'] as List?) ?? const []) Zeitfenster.aus(z as Map<String, dynamic>)],
       );
 }
 

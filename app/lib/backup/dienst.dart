@@ -1,5 +1,6 @@
 // Handy-Backup: sichert neue Fotos und Videos aus den gewählten Alben auf den Server.
-// Läuft im Vordergrund («Jetzt sichern») und alle 15 Minuten im Hintergrund (WorkManager).
+// Läuft im Vordergrund («Jetzt sichern») und alle 15 Minuten im Hintergrund (WorkManager),
+// auf Wunsch nur in eingestellten Zeitfenstern («Mehr › Wann sichern»).
 // Reines Backup: Was auf dem Handy gelöscht wird, bleibt auf dem NAS.
 import 'dart:async';
 import 'dart:ui';
@@ -56,6 +57,34 @@ Future<void> hintergrundEinrichten(bool aktiv) async {
   } else {
     await Workmanager().cancelByUniqueName(backupAufgabe);
   }
+}
+
+/// Kurzer Name eines Wochentags (1 = Montag … 7 = Sonntag).
+String wochentagKurz(int tag) => switch (tag) {
+      1 => tr('Mo'),
+      2 => tr('Di'),
+      3 => tr('Mi'),
+      4 => tr('Do'),
+      5 => tr('Fr'),
+      6 => tr('Sa'),
+      _ => tr('So'),
+    };
+
+/// Minuten seit Mitternacht als «22:00».
+String uhrzeit(int minuten) => '${(minuten ~/ 60).toString().padLeft(2, '0')}:${(minuten % 60).toString().padLeft(2, '0')}';
+
+/// «Wartet auf die nächste Backup-Zeit (heute 22:00).» für Anzeige und Hintergrund.
+String wartetText(BackupEinstellungen e, DateTime jetzt) {
+  final n = e.naechsteZeit(jetzt);
+  if (n == null) return tr('Wartet auf die nächste Backup-Zeit.');
+  final heute = DateTime(jetzt.year, jetzt.month, jetzt.day);
+  final tage = DateTime(n.year, n.month, n.day).difference(heute).inDays;
+  final wann = switch (tage) {
+    0 => tr('heute {zeit}', {'zeit': uhrzeit(n.hour * 60 + n.minute)}),
+    1 => tr('morgen {zeit}', {'zeit': uhrzeit(n.hour * 60 + n.minute)}),
+    _ => '${wochentagKurz(n.weekday)} ${uhrzeit(n.hour * 60 + n.minute)}',
+  };
+  return tr('Wartet auf die nächste Backup-Zeit ({wann}).', {'wann': wann});
 }
 
 class Fortschritt {
@@ -153,6 +182,7 @@ class BackupDienst {
     if (!manuell && !e.aktiv) return tr('Backup ist aus.');
     if (api.token == null) return tr('Nicht angemeldet.');
     if (!e.alben.values.any((a) => a.aktiv)) return await _ende(tr('Kein Album gewählt.'));
+    if (!manuell && !e.zeitErlaubt(DateTime.now())) return await _ende(wartetText(e, DateTime.now()));
     try {
       final recht = await PhotoManager.getPermissionState(
           requestOption: const PermissionRequestOption(
@@ -183,6 +213,10 @@ class BackupDienst {
         if (!manuell && DateTime.now().difference(start) > const Duration(minutes: 8)) break;
         if (i % 10 == 9) {
           await _verlaengern();
+          // Zeitfenster vorbei: aufhören, der Rest kommt im nächsten Fenster
+          if (!manuell && !e.zeitErlaubt(DateTime.now())) {
+            return await _ende(wartetText(e, DateTime.now()), offen: liste.length - i);
+          }
           final jetzt = await erlaubt(e);
           if ((asset.type == AssetType.image && !jetzt.fotos) || (asset.type == AssetType.video && !jetzt.videos)) {
             return await _ende(jetzt.grund.isEmpty ? tr('Pausiert.') : jetzt.grund, offen: liste.length - i);

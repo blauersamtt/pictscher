@@ -98,7 +98,9 @@ class _BackupSeiteState extends State<BackupSeite> with WidgetsBindingObserver {
     final frisch = _speicher.backup;
     _e!
       ..fotos = frisch.fotos
-      ..videos = frisch.videos;
+      ..videos = frisch.videos
+      ..nurZuZeiten = frisch.nurZuZeiten
+      ..zeiten = frisch.zeiten;
     await _speicher.backupSpeichern(_e!);
     setState(() {});
   }
@@ -476,7 +478,7 @@ String _groesse(int bytes) {
   return tr('{n} KB', {'n': (bytes / 1024).round()});
 }
 
-/// «Mehr › Wann sichern»: wann das Backup über WLAN und mobile Daten laufen darf.
+/// «Mehr › Wann sichern»: wann das Backup über WLAN und mobile Daten laufen darf, und zu welchen Zeiten.
 class WannSichernSeite extends StatefulWidget {
   const WannSichernSeite({super.key});
 
@@ -502,8 +504,11 @@ class _WannSichernSeiteState extends State<WannSichernSeite> {
   Future<void> _speichern() async {
     final frisch = _speicher.backup
       ..fotos = _e!.fotos
-      ..videos = _e!.videos;
+      ..videos = _e!.videos
+      ..nurZuZeiten = _e!.nurZuZeiten
+      ..zeiten = _e!.zeiten;
     await _speicher.backupSpeichern(frisch);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -522,7 +527,177 @@ class _WannSichernSeiteState extends State<WannSichernSeite> {
                 child: Text(tr('«Beim Laden»: nur wenn das Handy am Ladekabel hängt. So schonst du Akku und Datenvolumen.'),
                     style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
               ),
+              const SizedBox(height: 16),
+              const Divider(),
+              ..._zeiten(e, t),
             ]),
     );
+  }
+
+  // ── Backup-Zeiten ──
+
+  static String tageText(Set<int> tage) {
+    if (tage.length == 7) return tr('Jeden Tag');
+    if (tage.isEmpty) return tr('Kein Tag gewählt');
+    if (tage.length == 5 && tage.containsAll([1, 2, 3, 4, 5])) return tr('Montag bis Freitag');
+    if (tage.length == 2 && tage.containsAll([6, 7])) return tr('Am Wochenende');
+    return (tage.toList()..sort()).map(wochentagKurz).join(', ');
+  }
+
+  static String fensterText(Zeitfenster z) {
+    final zeit = '${uhrzeit(z.von)} – ${uhrzeit(z.bis)}';
+    return z.bis <= z.von ? tr('{zeit} (über Nacht)', {'zeit': zeit}) : zeit;
+  }
+
+  List<Widget> _zeiten(BackupEinstellungen e, ThemeData t) {
+    final leise = t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant);
+    final jetzt = DateTime.now();
+    return [
+      SwitchListTile(
+        title: Text(tr('Nur zu bestimmten Zeiten')),
+        subtitle: Text(e.nurZuZeiten
+            ? (e.zeitErlaubt(jetzt) ? tr('Gerade ist Backup-Zeit.') : wartetText(e, jetzt))
+            : tr('Aus: Pictscher sichert jederzeit, etwa alle 15 Minuten.')),
+        value: e.nurZuZeiten,
+        onChanged: (an) {
+          e.nurZuZeiten = an;
+          // Beim ersten Einschalten ein sinnvolles Fenster vorschlagen: nachts
+          if (an && e.zeiten.isEmpty) e.zeiten.add(Zeitfenster());
+          _speichern();
+        },
+      ),
+      if (e.nurZuZeiten) ...[
+        for (final (i, z) in e.zeiten.indexed)
+          ListTile(
+            leading: const Icon(Icons.schedule),
+            title: Text(fensterText(z)),
+            subtitle: Text(tageText(z.tage)),
+            onTap: () => _fensterBearbeiten(e, z),
+            trailing: IconButton(
+              icon: const Icon(Icons.delete_outline),
+              tooltip: tr('Zeit entfernen'),
+              onPressed: () {
+                e.zeiten.removeAt(i);
+                _speichern();
+              },
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.add),
+              label: Text(tr('Zeit hinzufügen')),
+              onPressed: () async {
+                final z = Zeitfenster(von: 12 * 60, bis: 13 * 60);
+                e.zeiten.add(z);
+                await _speichern();
+                if (mounted) await _fensterBearbeiten(e, z);
+              },
+            ),
+          ),
+        ),
+        if (e.zeiten.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(tr('Keine Zeit eingetragen: Pictscher sichert jederzeit.'), style: leise),
+          ),
+      ],
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Text(
+            tr('«Jetzt sichern» auf der Backup-Seite geht immer. In den Backup-Zeiten startet Android das Backup etwa alle 15 Minuten; im Stromsparmodus kann es etwas später werden. Was in einem Fenster nicht fertig wird, kommt im nächsten.'),
+            style: leise),
+      ),
+    ];
+  }
+
+  Future<void> _fensterBearbeiten(BackupEinstellungen e, Zeitfenster z) async {
+    Future<int?> waehlen(BuildContext c, int minuten) async {
+      final zeit = await showTimePicker(
+        context: c,
+        initialTime: TimeOfDay(hour: minuten ~/ 60, minute: minuten % 60),
+        builder: (c, kind) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: true), child: kind!),
+      );
+      return zeit == null ? null : zeit.hour * 60 + zeit.minute;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, neuZeichnen) {
+          void geaendert() {
+            neuZeichnen(() {});
+            _speichern();
+          }
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(tr('Backup-Zeit'), style: Theme.of(c).textTheme.titleLarge),
+                const SizedBox(height: 16),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final m = await waehlen(c, z.von);
+                        if (m == null) return;
+                        z.von = m;
+                        geaendert();
+                      },
+                      child: Text(tr('Von {zeit}', {'zeit': uhrzeit(z.von)})),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final m = await waehlen(c, z.bis);
+                        if (m == null) return;
+                        z.bis = m;
+                        geaendert();
+                      },
+                      child: Text(tr('Bis {zeit}', {'zeit': uhrzeit(z.bis)})),
+                    ),
+                  ),
+                ]),
+                if (z.bis <= z.von)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                        z.bis == z.von
+                            ? tr('Gleiche Zeit: das Backup darf den ganzen Tag laufen.')
+                            : tr('Endet am nächsten Morgen.'),
+                        style: Theme.of(c).textTheme.bodySmall),
+                  ),
+                const SizedBox(height: 16),
+                Text(tr('An diesen Tagen')),
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (var tag = 1; tag <= 7; tag++)
+                    FilterChip(
+                      label: Text(wochentagKurz(tag)),
+                      selected: z.tage.contains(tag),
+                      onSelected: (an) {
+                        an ? z.tage.add(tag) : z.tage.remove(tag);
+                        geaendert();
+                      },
+                    ),
+                ]),
+                const SizedBox(height: 8),
+                Text(tageText(z.tage), style: Theme.of(c).textTheme.bodySmall),
+                const SizedBox(height: 16),
+                FilledButton(onPressed: () => Navigator.pop(c), child: Text(tr('Fertig'))),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted) setState(() {});
   }
 }
