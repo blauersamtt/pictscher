@@ -170,7 +170,14 @@ export async function systemRouten(app: FastifyInstance): Promise<void> {
   app.post('/ich/passwort', async (req, antwort) => {
     const b = angemeldet(req);
     const e = pruefen(z.object({ alt: z.string(), neu: z.string() }), req.body);
-    if (!(await passwortPruefen(b.passwort_hash, e.alt))) throw new HttpFehler(400, 'Das bisherige Passwort stimmt nicht.', 'passwort_falsch');
+    // Gleiche Bremse wie bei der Anmeldung: mit einer gestohlenen Sitzung soll man das Passwort nicht raten können
+    const bremse = `passwort:${b.id}`;
+    bremsePruefen(bremse);
+    if (!(await passwortPruefen(b.passwort_hash, e.alt))) {
+      fehlversuchMerken(bremse);
+      throw new HttpFehler(400, 'Das bisherige Passwort stimmt nicht.', 'passwort_falsch');
+    }
+    fehlversucheVergessen(bremse);
     passwortGenug(e.neu);
     await db.updateTable('benutzer').set({ passwort_hash: await passwortHashen(e.neu) }).where('id', '=', b.id).execute();
     // Alle Geräte abmelden; dieses bekommt gleich eine neue Sitzung

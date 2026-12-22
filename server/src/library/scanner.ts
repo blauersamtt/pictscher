@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { Dirent, Stats } from 'node:fs';
 import { sql } from 'kysely';
 import { config } from '../config.js';
@@ -126,6 +127,18 @@ export async function dateiAbgleichen(bib: Bibliothek, ordnerId: string, rel: st
   return id;
 }
 
+/** Ist irgendein Teil von rel (unterhalb der Bibliothek) eine Verknüpfung statt eines echten Ordners? */
+async function enthaeltVerknuepfung(wurzel: string, rel: string): Promise<boolean> {
+  let aktuell = wurzel;
+  for (const teil of rel.split('/')) {
+    aktuell = path.join(aktuell, teil);
+    const s = await fs.lstat(aktuell).catch(() => null);
+    if (!s) return false; // fehlt: das meldet readdir gleich selbst
+    if (s.isSymbolicLink() || !s.isDirectory()) return true;
+  }
+  return false;
+}
+
 /** Markiert einen Ordner samt allem darunter als vermisst. */
 async function teilbaumVermissen(bibId: string, rel: string, st: ScanStatistik): Promise<void> {
   const jetzt = new Date();
@@ -144,6 +157,8 @@ export async function verzeichnisAbgleichen(bib: Bibliothek, rel: string, rekurs
   const pfad = absolut(bib.pfad, rel);
   let eintraege: Dirent[];
   try {
+    // Verknüpfungen (Symlinks, Junctions) im Pfad nie folgen: sie könnten in fremde Bereiche oder aus der Bibliothek zeigen
+    if (rel !== '' && (await enthaeltVerknuepfung(bib.pfad, rel))) throw Object.assign(new Error('Verknüpfung'), { code: 'ENOENT' });
     eintraege = await fs.readdir(pfad, { withFileTypes: true });
   } catch (fehler) {
     if ((fehler as NodeJS.ErrnoException).code === 'ENOENT' && rel !== '') {

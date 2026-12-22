@@ -64,13 +64,24 @@ export async function ordnerMitRecht(b: Benutzer, id: string, noetig: Stufe): Pr
  * Erwartet die Aliase o (ordner) und b (bibliothek).
  */
 export function sichtbarSql(b: Benutzer): RawBuilder<boolean> {
-  return sql<boolean>`(
+  return stufeSql(b, ANSEHEN);
+}
+
+/** Wie sichtbarSql, aber mit Mindeststufe (z. B. BEARBEITEN). Nur-lesen-Bibliotheken erlauben nie mehr als ansehen. */
+export function stufeSql(b: Benutzer, mindestens: Stufe): RawBuilder<boolean> {
+  const bedingung = sql<boolean>`(
     (b.art = 'benutzer' and b.besitzer_id = ${b.id})
     or (${b.ist_admin} and b.art not in ('benutzer', 'backup'))
-    or exists (select 1 from freigabe f join ordner fo on fo.id = f.ordner_id
-      where f.benutzer_id = ${b.id} and fo.bibliothek_id = o.bibliothek_id
-        and (fo.rel_pfad = '' or o.rel_pfad = fo.rel_pfad or starts_with(o.rel_pfad, fo.rel_pfad || '/')))
+    or (
+      -- Zuerst einmal die (wenigen) Bereiche mit Freigabe holen, erst dann pro Foto den Pfad prüfen.
+      -- Ohne diese Vorstufe prüfte Postgres jedes fremde Foto einzeln gegen alle Ordner (Audit 2026-12: 6,3 s statt 0,15 s bei 100'000 Fotos)
+      o.bibliothek_id = any(array(select fo.bibliothek_id from freigabe f join ordner fo on fo.id = f.ordner_id
+        where f.benutzer_id = ${b.id} and f.stufe >= ${mindestens}))
+      and exists (select 1 from freigabe f join ordner fo on fo.id = f.ordner_id
+        where f.benutzer_id = ${b.id} and fo.bibliothek_id = o.bibliothek_id and f.stufe >= ${mindestens}
+          and (fo.rel_pfad = '' or o.rel_pfad = fo.rel_pfad or starts_with(o.rel_pfad, fo.rel_pfad || '/'))))
   )`;
+  return mindestens > ANSEHEN ? sql<boolean>`(not b.nur_lesen and ${bedingung})` : bedingung;
 }
 
 export interface Bereich {
@@ -90,15 +101,21 @@ export async function bereicheFuer(b: Benutzer): Promise<Bereich[]> {
   const wurzeln = await db.selectFrom('ordner').select(['id', 'bibliothek_id']).where('rel_pfad', '=', '').execute();
   const wurzelVon = new Map(wurzeln.map((w) => [w.bibliothek_id, w.id]));
   const ganzeBibs = new Set<string>();
+  // Freigaben auf ganze Bereiche einmal holen statt pro Bereich eine Abfrage (Audit 2026-12: 8,5 s bei 10'000 Bereichen)
+  const ganzFreigegeben = new Map((await sql<{ bibliothek_id: string; stufe: number }>`
+    select fo.bibliothek_id, max(f.stufe)::int as stufe from freigabe f join ordner fo on fo.id = f.ordner_id
+    where f.benutzer_id = ${b.id} and fo.rel_pfad = '' group by 1`.execute(db)).rows.map((z) => [z.bibliothek_id, z.stufe]));
 
   for (const bib of bibs) {
     const wurzelId = wurzelVon.get(bib.id);
     if (!wurzelId) continue;
-    const stufe = await stufeFuer(b, { bibliothek_id: bib.id, rel_pfad: '' }, bib);
+    // Gleich wie stufeFuer(b, Wurzel, bib), nur ohne eigene Abfrage
+    let stufe = Math.max(grundstufe(b, bib), ganzFreigegeben.get(bib.id) ?? 0);
+    if (bib.nur_lesen) stufe = Math.min(stufe, 1);
     if (stufe === 0) continue;
     ganzeBibs.add(bib.id);
     const art = bib.art === 'benutzer' ? (bib.besitzer_id === b.id ? 'eigen' : 'geteilt') : bib.art;
-    bereiche.push({ ordnerId: wurzelId, name: bib.art === 'benutzer' && bib.besitzer_id === b.id ? 'Meine Fotos' : bib.name, art, von: null, stufe, ausgeblendet: false });
+    bereiche.push({ ordnerId: wurzelId, name: bib.art === 'benutzer' && bib.besitzer_id === b.id ? 'Meine Fotos' : bib.name, art, von: null, stufe: stufe as Stufe, ausgeblendet: false });
   }
 
   // Freigaben auf Unterordner, deren Eltern ich nicht sehe: eigene Einstiegspunkte

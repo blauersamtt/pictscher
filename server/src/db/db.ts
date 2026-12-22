@@ -177,6 +177,9 @@ export type Ordner = Selectable<OrdnerTabelle>;
 export type Medium = Selectable<MediumTabelle>;
 
 export const pool = new pg.Pool({ connectionString: config.datenbankUrl, max: 12 });
+// Bricht eine ruhende Verbindung ab (Datenbank-Neustart, Netzwerk), meldet der Pool das als 'error'.
+// Ohne Handler beendet Node den ganzen Server; so wird die Verbindung verworfen und beim nächsten Mal neu aufgebaut (Audit 2026-12, H4)
+pool.on('error', (fehler) => console.error(`Datenbankverbindung abgebrochen, wird neu aufgebaut: ${fehler.message}`));
 export const db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
 
 export async function einstellungLesen<T>(schluessel: string, standard: T): Promise<T> {

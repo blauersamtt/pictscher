@@ -533,4 +533,10 @@ export const fr: Record<string, string> = {
 	'Behalten': 'Garder',
 	'Wegräumen': 'Retirer',
 	'Fotos von hier zeigen': 'Afficher les photos d\'ici',
+	'Keine Verbindung': 'Pas de connexion',
+	'Pictscher ist gerade nicht erreichbar. Prüfe die Verbindung und lade die Seite neu.': 'Pictscher est injoignable pour le moment. Vérifie la connexion et recharge la page.',
+	'Seite nicht gefunden': 'Page introuvable',
+	'Diese Adresse gibt es in Pictscher nicht.': 'Cette adresse n\'existe pas dans Pictscher.',
+	'Die Seite liess sich nicht laden': 'La page n\'a pas pu être chargée',
+	'Neu laden': 'Recharger',
 };

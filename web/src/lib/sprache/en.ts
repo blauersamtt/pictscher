@@ -532,4 +532,10 @@ export const en: Record<string, string> = {
 	'Behalten': 'Keep',
 	'Wegräumen': 'Remove',
 	'Fotos von hier zeigen': 'Show photos from here',
+	'Keine Verbindung': 'No connection',
+	'Pictscher ist gerade nicht erreichbar. Prüfe die Verbindung und lade die Seite neu.': 'Pictscher cannot be reached right now. Check the connection and reload the page.',
+	'Seite nicht gefunden': 'Page not found',
+	'Diese Adresse gibt es in Pictscher nicht.': 'This address does not exist in Pictscher.',
+	'Die Seite liess sich nicht laden': 'The page could not be loaded',
+	'Neu laden': 'Reload',
 };
