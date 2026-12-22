@@ -35,6 +35,7 @@ export function beobachten(bib: Bibliothek, log: (t: string, f?: unknown) => voi
   if (config.ueberwachung === 'aus' || waechter.has(bib.id)) return;
   const w = watch(bib.pfad, {
     ignoreInitial: true,
+    followSymlinks: false, // Verknüpfungen könnten in fremde Bereiche zeigen (Audit 2026-12, H1)
     ignored: (p: string) => {
       const rel = path.relative(bib.pfad, p);
       return rel !== '' && rel.split(path.sep).some(wirdIgnoriert);
@@ -55,7 +56,12 @@ export function beobachten(bib: Bibliothek, log: (t: string, f?: unknown) => voi
 
 export async function alleBeobachten(log: (t: string, f?: unknown) => void): Promise<void> {
   const bibs = await db.selectFrom('bibliothek').selectAll().execute();
-  for (const bib of bibs) beobachten(bib, log);
+  // In Portionen starten und dazwischen Anfragen durchlassen: jeder Wächter liest beim Start seinen ganzen Ordner ein,
+  // bei tausenden Bereichen blockierte das den Server sonst minutenlang (Audit 2026-12)
+  for (const [i, bib] of bibs.entries()) {
+    beobachten(bib, log);
+    if (i % 20 === 19) await new Promise((r) => setTimeout(r, 25));
+  }
 }
 
 export async function nichtMehrBeobachten(bibId: string): Promise<void> {

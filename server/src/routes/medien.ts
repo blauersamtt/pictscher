@@ -7,7 +7,7 @@ import { vorschauMachen } from '../jobs/bearbeiter.js';
 import { HttpFehler } from '../lib/fehler.js';
 import { medienLoeschen, medienVerschieben } from '../library/dateioperationen.js';
 import { mediumMitRecht, RASTER_SPALTEN } from '../library/medium.js';
-import { brotkrumen, ordnerLaden, sichtbarSql } from '../library/rechte.js';
+import { BEARBEITEN, brotkrumen, ordnerLaden, sichtbarSql } from '../library/rechte.js';
 import { videoPfad } from '../media/video.js';
 import { uhdErzeugen, vorschauPfad } from '../media/vorschau.js';
 import { angemeldet, dateiSenden, pruefen } from './hilfen.js';
@@ -77,9 +77,9 @@ export async function medienRouten(app: FastifyInstance): Promise<void> {
 
   app.patch('/medien/:id', async (req) => {
     const b = angemeldet(req);
-    const m = await mediumMitRecht(b, pruefen(id, req.params).id);
+    // Favoriten gelten für alle, die das Foto sehen: darum nur mit Bearbeitungsrecht (Audit 2026-12, H2)
+    const m = await mediumMitRecht(b, pruefen(id, req.params).id, BEARBEITEN);
     const e = pruefen(z.object({ favorit: z.boolean() }), req.body);
-    // Favoriten darf jeder setzen, der das Foto sieht (in Stufe 2 pro Person getrennt)
     await db.updateTable('medium').set({ favorit: e.favorit }).where('id', '=', m.id).execute();
     return { ok: true };
   });

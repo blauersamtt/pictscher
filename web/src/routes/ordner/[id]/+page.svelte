@@ -257,7 +257,7 @@
 			? []
 			: [
 					{ text: t('Öffnen'), symbol: 'oeffnen', aktion: () => (offen = i) },
-					{ text: m.favorit ? t('Kein Favorit mehr') : t('Als Favorit'), symbol: 'stern', aktion: () => favoritUmschalten(i) },
+					darfBearbeiten && { text: m.favorit ? t('Kein Favorit mehr') : t('Als Favorit'), symbol: 'stern', aktion: () => favoritUmschalten(i) },
 					{ text: t('Original herunterladen'), symbol: 'herunterladen', href: originalUrl(m.id, true) },
 					{
 						text: auswahl.includes(m.id) ? t('Nicht mehr auswählen') : t('Auswählen'),
@@ -539,7 +539,7 @@
 />
 
 {#if daten}
-	<Betrachter medien={daten.medien} bind:index={offen} darfLoeschen={darfBearbeiten} bind:diashowAb={dia} />
+	<Betrachter medien={daten.medien} bind:index={offen} darfLoeschen={darfBearbeiten} darfFavorit={darfBearbeiten} bind:diashowAb={dia} />
 {/if}
 
 <Dialog bind:offen={neuOffen} titel={t('Neuer Ordner')}>
@@ -618,7 +618,7 @@
 		margin-top: 4px;
 	}
 	.titelzeile h1 {
-		flex: 1;
+		flex: 1 1 14rem;
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}
@@ -703,7 +703,8 @@
 	}
 	.stapel {
 		position: relative;
-		aspect-ratio: 4 / 3;
+		height: 0;
+		padding-bottom: calc((100% - 8px) * 0.75);
 		margin: 8px 8px 10px 0;
 	}
 	.stapel img {

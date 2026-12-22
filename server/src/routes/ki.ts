@@ -10,9 +10,9 @@ import { kiDienst, KiNichtErreichbar, textVektor } from '../ki/client.js';
 import { landName, orteVerfuegbar } from '../ki/orte.js';
 import { leerePersonenLoeschen } from '../ki/personen.js';
 import { clipIndex } from '../ki/vektoren.js';
-import { nichtGefunden } from '../lib/fehler.js';
+import { nichtGefunden, ungueltig, verboten } from '../lib/fehler.js';
 import { mediumMitRecht, RASTER_SPALTEN } from '../library/medium.js';
-import { sichtbarSql } from '../library/rechte.js';
+import { BEARBEITEN, sichtbarSql, stufeSql, type Stufe } from '../library/rechte.js';
 import { vorschauPfad } from '../media/vorschau.js';
 import { angemeldet, nurAdmin, pruefen } from './hilfen.js';
 
@@ -89,6 +89,20 @@ async function personMitRecht(b: Benutzer, id: string): Promise<PersonZeile> {
   return p;
 }
 
+/**
+ * Personennamen gelten für alle. Ändern darf darum nur, wer mindestens ein Foto mit dieser Person bearbeiten darf
+ * (Stufe 3), nicht wer sie nur ansehen kann (Audit 2026-12, H2).
+ */
+async function personBearbeitbar(b: Benutzer, id: string): Promise<PersonZeile> {
+  const p = await personMitRecht(b, id);
+  const r = await sql<{ ja: number }>`
+    select 1 as ja from gesicht g join medium m on m.id = g.medium_id join ordner o on o.id = m.ordner_id
+    join bibliothek b on b.id = m.bibliothek_id
+    where g.person_id = ${p.id} and m.vermisst_seit is null and ${stufeSql(b, BEARBEITEN)} limit 1`.execute(db);
+  if (!r.rows.length) throw verboten();
+  return p;
+}
+
 function personAusgabe(p: PersonZeile) {
   return { id: p.id, name: p.name, versteckt: p.versteckt, anzahl: p.anzahl, gesichtId: Number(p.gesicht_id) };
 }
@@ -160,7 +174,7 @@ export async function kiRouten(app: FastifyInstance): Promise<void> {
   /** Namen geben, verstecken, Titelbild wählen. Namen gelten für die ganze Familie. */
   app.patch('/leute/:id', async (req) => {
     const b = angemeldet(req);
-    const p = await personMitRecht(b, (req.params as { id: string }).id);
+    const p = await personBearbeitbar(b, (req.params as { id: string }).id);
     const e = pruefen(z.object({
       name: z.string().trim().max(80).nullable().optional(),
       versteckt: z.boolean().optional(),
@@ -169,7 +183,11 @@ export async function kiRouten(app: FastifyInstance): Promise<void> {
     const werte: { name?: string | null; versteckt?: boolean; titel_gesicht_id?: number } = {};
     if (e.name !== undefined) werte.name = e.name || null;
     if (e.versteckt !== undefined) werte.versteckt = e.versteckt;
-    if (e.titelGesichtId !== undefined) werte.titel_gesicht_id = e.titelGesichtId;
+    if (e.titelGesichtId !== undefined) {
+      const eigenes = await db.selectFrom('gesicht').select('id').where('id', '=', e.titelGesichtId).where('person_id', '=', p.id).executeTakeFirst();
+      if (!eigenes) throw ungueltig('Das Titelbild muss ein Gesicht dieser Person sein.');
+      werte.titel_gesicht_id = e.titelGesichtId;
+    }
     if (Object.keys(werte).length) await db.updateTable('person').set(werte).where('id', '=', p.id).execute();
     return { ok: true };
   });
@@ -177,10 +195,10 @@ export async function kiRouten(app: FastifyInstance): Promise<void> {
   /** Zwei Personen sind dieselbe: alle Gesichter der zweiten zur ersten. */
   app.post('/leute/:id/zusammenfuehren', async (req) => {
     const b = angemeldet(req);
-    const ziel = await personMitRecht(b, (req.params as { id: string }).id);
+    const ziel = await personBearbeitbar(b, (req.params as { id: string }).id);
     const e = pruefen(z.object({ mitId: uuid }), req.body);
     if (e.mitId === ziel.id) return { ok: true };
-    const quelle = await personMitRecht(b, e.mitId);
+    const quelle = await personBearbeitbar(b, e.mitId);
     await db.transaction().execute(async (t) => {
       await t.updateTable('gesicht').set({ person_id: ziel.id }).where('person_id', '=', quelle.id).execute();
       if (!ziel.name && quelle.name) await t.updateTable('person').set({ name: quelle.name }).where('id', '=', ziel.id).execute();
@@ -204,12 +222,12 @@ export async function kiRouten(app: FastifyInstance): Promise<void> {
     };
   });
 
-  async function gesichtMitRecht(b: Benutzer, idText: string) {
+  async function gesichtMitRecht(b: Benutzer, idText: string, noetig: Stufe = 1) {
     const id = Number(idText);
     if (!Number.isInteger(id) || id <= 0) throw nichtGefunden('Gesicht nicht gefunden.');
     const g = await db.selectFrom('gesicht').selectAll().where('id', '=', id).executeTakeFirst();
     if (!g) throw nichtGefunden('Gesicht nicht gefunden.');
-    const m = await mediumMitRecht(b, g.medium_id);
+    const m = await mediumMitRecht(b, g.medium_id, noetig);
     return { g, m };
   }
 
@@ -239,11 +257,17 @@ export async function kiRouten(app: FastifyInstance): Promise<void> {
    */
   app.patch('/gesichter/:id', async (req) => {
     const b = angemeldet(req);
-    const { g } = await gesichtMitRecht(b, (req.params as { id: string }).id);
+    const { g } = await gesichtMitRecht(b, (req.params as { id: string }).id, BEARBEITEN);
     const e = pruefen(z.object({ personId: uuid.nullable().optional(), name: z.string().trim().min(1).max(80).optional() }), req.body);
     let personId: string | null = null;
     if (e.name) {
-      const da = await db.selectFrom('person').select('id').where(sql<boolean>`lower(name) = lower(${e.name})`).executeTakeFirst();
+      // Nur Personen, die diese Person schon sehen kann: sonst verriete der Name fremde Personen (Audit 2026-12)
+      const da = (await sql<{ id: string }>`
+        select p.id from person p where lower(p.name) = lower(${e.name}) and exists (
+          select 1 from gesicht g join medium m on m.id = g.medium_id join ordner o on o.id = m.ordner_id
+          join bibliothek b on b.id = m.bibliothek_id
+          where g.person_id = p.id and m.vermisst_seit is null and ${sichtbarSql(b)})
+        limit 1`.execute(db)).rows[0];
       personId = da?.id ?? (await db.insertInto('person').values({ name: e.name }).returning('id').executeTakeFirstOrThrow()).id;
     } else if (e.personId) {
       personId = (await personMitRecht(b, e.personId)).id;

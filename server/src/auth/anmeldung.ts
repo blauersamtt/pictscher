@@ -34,12 +34,19 @@ export function passwortGenug(passwort: string): void {
 
 const tokenHash = (token: string) => crypto.createHash('sha256').update(token).digest();
 
+/** Höchstens so viele Geräte pro Person; bei einer neuen Anmeldung fällt die am längsten unbenutzte weg. */
+export const MAX_SITZUNGEN = 20;
+
 export async function sitzungErstellen(benutzerId: string, geraet: string | null): Promise<string> {
   const token = crypto.randomBytes(32).toString('base64url');
   await db.insertInto('sitzung').values({
     token_hash: tokenHash(token), benutzer_id: benutzerId, geraet: geraet?.slice(0, 200) ?? null,
     laeuft_ab_am: new Date(Date.now() + LAUFZEIT_MS),
   }).execute();
+  await db.deleteFrom('sitzung').where('benutzer_id', '=', benutzerId)
+    .where('token_hash', 'not in', db.selectFrom('sitzung').select('token_hash').where('benutzer_id', '=', benutzerId)
+      .orderBy('zuletzt_am', 'desc').orderBy('erstellt_am', 'desc').limit(MAX_SITZUNGEN))
+    .execute();
   return token;
 }
 

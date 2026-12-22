@@ -16,12 +16,15 @@
 		medien,
 		index = $bindable(null),
 		darfLoeschen = false,
+		darfFavorit = true,
 		still = false,
 		diashowAb = $bindable(null)
 	}: {
 		medien: MediumKurz[];
 		index?: number | null;
 		darfLoeschen?: boolean;
+		/** Favorit setzen braucht Bearbeitungsrecht; wo die Seite weiss, dass es fehlt, gar nicht erst anbieten. */
+		darfFavorit?: boolean;
 		/** Nach dem Löschen nicht alles neu laden lassen (die Liste dahinter nimmt das Foto selbst heraus). */
 		still?: boolean;
 		diashowAb?: number | null;
@@ -107,7 +110,7 @@
 	}
 
 	async function favorit() {
-		if (!m) return;
+		if (!m || !darfFavorit) return;
 		const neu = !m.favorit;
 		try {
 			await patch(`/medien/${m.id}`, { favorit: neu });
@@ -141,7 +144,7 @@
 		if (!m || index === null) return;
 		if ((e.target as HTMLElement).closest('button, a')) return;
 		menueZeigen(e, [
-			{ text: m.favorit ? t('Kein Favorit mehr') : t('Als Favorit'), symbol: 'stern', aktion: favorit },
+			darfFavorit && { text: m.favorit ? t('Kein Favorit mehr') : t('Als Favorit'), symbol: 'stern', aktion: favorit },
 			{ text: t('Diashow'), symbol: 'diashow', aktion: () => (diashowAb = index) },
 			{ text: t('Original herunterladen'), symbol: 'herunterladen', href: originalUrl(m.id, true) },
 			{ text: infoOffen ? t('Infos ausblenden') : t('Infos zeigen'), symbol: 'info', aktion: () => (infoOffen = !infoOffen) },
@@ -189,9 +192,11 @@
 				<span>{datumZeit(m.aufgenommen_am)}</span>
 			</div>
 			<div class="werkzeuge">
-				<button class="knopf still rund hell" class:an={m.favorit} onclick={favorit} title={t('Favorit (F)')}>
-					<Symbol name="stern" gefuellt={m.favorit} />
-				</button>
+				{#if darfFavorit}
+					<button class="knopf still rund hell" class:an={m.favorit} onclick={favorit} title={t('Favorit (F)')}>
+						<Symbol name="stern" gefuellt={m.favorit} />
+					</button>
+				{/if}
 				<button class="knopf still rund hell" onclick={() => (diashowAb = index)} title={t('Diashow (S)')}><Symbol name="diashow" /></button>
 				<a class="knopf still rund hell" href={originalUrl(m.id, true)} title={t('Original herunterladen')}><Symbol name="herunterladen" /></a>
 				<button class="knopf still rund hell" class:an={infoOffen} onclick={() => (infoOffen = !infoOffen)} title={t('Infos (I)')}><Symbol name="info" /></button>

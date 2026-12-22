@@ -100,6 +100,7 @@
 <style>
 	.status {
 		display: grid;
+		min-width: 0;
 		gap: 8px;
 		padding: 10px 12px;
 		border: 1px solid var(--pz-linie);

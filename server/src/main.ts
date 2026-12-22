@@ -69,9 +69,15 @@ try {
   bearbeiterRegistrieren();
   await tempoLaden();
   await starten(log);
-  await alleBeobachten(log);
-  // Beim Start einmal alles abgleichen: fängt ab, was sich geändert hat, während Pictscher aus war
-  await allesAbgleichen();
+  // Zuerst erreichbar werden, dann im Hintergrund überwachen und abgleichen: bei vielen Bereichen dauerte
+  // das sonst Minuten, in denen Web und App «Server nicht erreichbar» zeigten (Audit 2026-12: 3 min bei 10'000 Bereichen)
+  await app.listen({ port: config.port, host: config.host });
+  log(`Pictscher ${config.version} läuft auf Port ${config.port}. Bibliothek: ${config.bibliothekPfad}`);
+  void (async () => {
+    await alleBeobachten(log);
+    // Beim Start einmal alles abgleichen: fängt ab, was sich geändert hat, während Pictscher aus war
+    await allesAbgleichen();
+  })().catch((f) => log('Abgleich beim Start fehlgeschlagen', f));
 
   // KI: gespeicherte Vektoren laden, dann im Hintergrund weiterarbeiten
   void indexLaden()
@@ -104,9 +110,6 @@ try {
       await allesAbgleichen();
     }
   });
-
-  await app.listen({ port: config.port, host: config.host });
-  log(`Pictscher ${config.version} läuft auf Port ${config.port}. Bibliothek: ${config.bibliothekPfad}`);
 } catch (fehler) {
   log('Pictscher konnte nicht starten', fehler);
   process.exit(1);

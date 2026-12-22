@@ -61,6 +61,8 @@ export async function appBauen() {
     antwort.header('Permissions-Policy', 'camera=(), microphone=(), payment=(), usb=()');
     antwort.header('Content-Security-Policy', csp);
     if (req.protocol === 'https') antwort.header('Strict-Transport-Security', 'max-age=15552000');
+    // Antworten der Schnittstelle enthalten private Daten: nicht zwischenspeichern (Dateien setzen ihr eigenes Cache-Control)
+    if (req.url.startsWith('/api/') && !antwort.getHeader('cache-control')) antwort.header('Cache-Control', 'no-store');
     return daten;
   });
 
@@ -80,6 +82,12 @@ export async function appBauen() {
 
   app.setErrorHandler((fehler: FastifyError | HttpFehler, req, antwort) => {
     if (fehler instanceof HttpFehler) return antwort.code(fehler.status).send({ fehler: fehler.message, code: fehler.code });
+    // Zwei gleichzeitige Anfragen wollten dasselbe anlegen (z. B. Doppelklick): das ist ein Konflikt, kein Absturz
+    if ((fehler as { code?: string }).code === '23505') {
+      // Trotzdem protokollieren: steckt ein echter Programmfehler dahinter, soll er im Protokoll stehen (Codex-Review)
+      req.log.warn({ constraint: (fehler as { constraint?: string }).constraint, url: req.url }, 'Eindeutigkeit verletzt (409)');
+      return antwort.code(409).send({ fehler: 'Das gibt es schon (gleichzeitig angelegt).', code: 'konflikt' });
+    }
     const status = (fehler as FastifyError).statusCode ?? 500;
     if (status < 500) return antwort.code(status).send({ fehler: fehler.message, code: (fehler as FastifyError).code });
     req.log.error(fehler);

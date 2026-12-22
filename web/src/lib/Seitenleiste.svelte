@@ -415,7 +415,8 @@
 	}
 	a.aktiv {
 		background: color-mix(in srgb, var(--pz-akzent) 14%, transparent);
-		color: var(--pz-akzent);
+		/* Reiner Akzent auf dem getönten Grund hatte nur 3.8:1 Kontrast (WCAG verlangt 4.5:1, axe 2026-12) */
+		color: color-mix(in srgb, var(--pz-akzent) 75%, var(--pz-text));
 	}
 	.name {
 		flex: 1;
@@ -431,6 +432,8 @@
 	.unten {
 		margin-top: auto;
 		display: grid;
+		/* Nie breiter als die Leiste: bei langen Namen fiel sonst der zweite Knopf unten rechts aus dem Bild (Audit 2026-12) */
+		grid-template-columns: minmax(0, 1fr);
 		gap: 8px;
 	}
 	.person {

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import { createWriteStream } from 'node:fs';
+import { constants as fsKonstanten, createWriteStream } from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform, type Readable } from 'node:stream';
@@ -13,7 +13,7 @@ import { absolut, INTERN, nameGueltig, relEltern, relLiegtIn, relName, relVerbin
 import { artVon } from '../media/arten.js';
 import { videoLoeschen } from '../media/video.js';
 import { vorschauLoeschen } from '../media/vorschau.js';
-import { BEARBEITEN, HOCHLADEN, ordnerMitRecht, PRIVATE_ARTEN, stufeFuer, type OrdnerMitBib } from './rechte.js';
+import { BEARBEITEN, HOCHLADEN, ordnerMitRecht, PRIVATE_ARTEN, sichtbarSql, stufeFuer, type OrdnerMitBib } from './rechte.js';
 import { dateiAbgleichen, ordnerSicherstellen } from './scanner.js';
 import { hauptordnerUmbenennen } from './bibliotheken.js';
 
@@ -37,6 +37,37 @@ async function freierName(ordnerAbs: string, name: string): Promise<string> {
   for (let i = 2; i < 10_000; i++) {
     const kandidat = `${basis} (${i})${endung}`;
     if (!(await existiert(path.join(ordnerAbs, kandidat)))) return kandidat;
+  }
+  throw konflikt('Kein freier Name gefunden.');
+}
+
+/**
+ * Legt eine Datei unter einem freien Namen im Ordner ab und überschreibt dabei nie eine bestehende Datei, auch nicht,
+ * wenn gleichzeitig eine andere Anfrage denselben Namen wählt: Der harte Link schlägt atomar fehl, wenn der Name
+ * schon belegt ist, dann kommt der nächste Name dran. Wo harte Links nicht gehen (anderes Laufwerk, manche
+ * Netzlaufwerke), wird exklusiv kopiert (COPYFILE_EXCL, ebenfalls atomar). Gibt den gewählten Namen zurück.
+ */
+async function exklusivAblegen(von: string, ordnerAbs: string, name: string): Promise<string> {
+  for (let versuch = 0; versuch < 100; versuch++) {
+    const kandidat = await freierName(ordnerAbs, name);
+    const nach = path.join(ordnerAbs, kandidat);
+    try {
+      await fs.link(von, nach);
+    } catch (fehler) {
+      const code = (fehler as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST') continue;
+      if (!['EXDEV', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EINVAL', 'EACCES'].includes(code ?? '')) throw fehler;
+      try {
+        await fs.copyFile(von, nach, fsKonstanten.COPYFILE_EXCL);
+      } catch (f2) {
+        if ((f2 as NodeJS.ErrnoException).code === 'EEXIST') continue;
+        throw f2;
+      }
+      const s = await fs.stat(von);
+      await fs.utimes(nach, s.atime, s.mtime);
+    }
+    await fs.rm(von, { force: true });
+    return kandidat;
   }
   throw konflikt('Kein freier Name gefunden.');
 }
@@ -66,7 +97,13 @@ export async function ordnerAnlegen(b: Benutzer, elternId: string, rohName: stri
   const rel = relVerbinden(eltern.rel_pfad, name);
   const ziel = absolut(eltern.bib.pfad, rel);
   if (await existiert(ziel)) throw konflikt(`„${name}“ gibt es hier schon.`);
-  await fs.mkdir(ziel);
+  try {
+    await fs.mkdir(ziel);
+  } catch (fehler) {
+    // Gleichzeitig angelegt (z. B. Doppelklick): Konflikt statt Absturz
+    if ((fehler as NodeJS.ErrnoException).code === 'EEXIST') throw konflikt(`„${name}“ gibt es hier schon.`);
+    throw fehler;
+  }
   const id = await ordnerSicherstellen(eltern.bib, rel);
   return { id, name };
 }
@@ -157,15 +194,22 @@ export async function medienVerschieben(b: Benutzer, ids: string[], zielId: stri
   for (const m of medien) {
     if (m.ordner_id === ziel.id) continue;
     const quellOrdner = absolut(m.bib_pfad, m.rel_pfad);
-    const neuerName = await freierName(zielAbs, m.dateiname);
-    await bewegen(path.join(quellOrdner, m.dateiname), path.join(zielAbs, neuerName));
-    try {
-      await db.updateTable('medium').set({ ordner_id: ziel.id, bibliothek_id: ziel.bibliothek_id, dateiname: neuerName, aktualisiert_am: new Date() })
-        .where('id', '=', m.id).execute();
-    } catch (fehler) {
-      await bewegen(path.join(zielAbs, neuerName), path.join(quellOrdner, m.dateiname)).catch(() => {});
-      throw fehler;
-    }
+    // Zeile sperren und nachsehen, ob das Foto noch da liegt: verschieben zwei Anfragen dasselbe Foto gleichzeitig
+    // (zwei Geräte, zwei Ziele), blieb sonst im einen Ziel eine Kopie liegen, auf die nichts mehr zeigt (Audit 2026-12, T7)
+    const neuerName = await db.transaction().execute(async (tx) => {
+      const jetzt = await tx.selectFrom('medium').select(['ordner_id', 'dateiname']).where('id', '=', m.id).forUpdate().executeTakeFirst();
+      if (!jetzt || jetzt.ordner_id !== m.ordner_id || jetzt.dateiname !== m.dateiname) return null;
+      const name = await exklusivAblegen(path.join(quellOrdner, m.dateiname), zielAbs, m.dateiname);
+      try {
+        await tx.updateTable('medium').set({ ordner_id: ziel.id, bibliothek_id: ziel.bibliothek_id, dateiname: name, aktualisiert_am: new Date() })
+          .where('id', '=', m.id).execute();
+      } catch (fehler) {
+        await bewegen(path.join(zielAbs, name), path.join(quellOrdner, m.dateiname)).catch(() => {});
+        throw fehler;
+      }
+      return name;
+    });
+    if (neuerName === null) continue;
     for (const begleit of begleitdateien(m.dateiname)) {
       const von = path.join(quellOrdner, begleit);
       if (await existiert(von)) await bewegen(von, path.join(zielAbs, begleit.replace(m.dateiname, neuerName))).catch(() => {});
@@ -181,8 +225,10 @@ function papierkorbOrdner(bib: Bibliothek, eintragId: string): string {
   return path.join(bib.pfad, INTERN, 'papierkorb', eintragId);
 }
 
-async function inPapierkorb(b: Benutzer, bib: Bibliothek, rel: string, istOrdner: boolean, anzahl: number): Promise<void> {
-  const eintrag = await db.insertInto('papierkorb').values({
+// ex: die laufende Transaktion, falls es eine gibt. Sonst bräuchte der Eintrag eine zweite Verbindung, und viele
+// gleichzeitige Löschvorgänge warteten gegenseitig auf den vollen Pool (Audit 2026-12, T6)
+async function inPapierkorb(b: Benutzer, bib: Bibliothek, rel: string, istOrdner: boolean, anzahl: number, ex: typeof db = db): Promise<void> {
+  const eintrag = await ex.insertInto('papierkorb').values({
     bibliothek_id: bib.id, urspruenglicher_pfad: rel, ist_ordner: istOrdner, anzahl_medien: anzahl,
     geloescht_von: b.id, endgueltig_am: new Date(Date.now() + config.papierkorbTage * 86_400_000),
   }).returning('id').executeTakeFirstOrThrow();
@@ -191,7 +237,7 @@ async function inPapierkorb(b: Benutzer, bib: Bibliothek, rel: string, istOrdner
   try {
     await bewegen(absolut(bib.pfad, rel), path.join(korb, relName(rel)));
   } catch (fehler) {
-    await db.deleteFrom('papierkorb').where('id', '=', eintrag.id).execute();
+    await ex.deleteFrom('papierkorb').where('id', '=', eintrag.id).execute();
     await fs.rm(korb, { recursive: true, force: true });
     throw fehler;
   }
@@ -216,13 +262,24 @@ export async function ordnerLoeschen(b: Benutzer, id: string): Promise<void> {
 export async function medienLoeschen(b: Benutzer, ids: string[]): Promise<number> {
   const medien = await medienMitRecht(b, ids, BEARBEITEN);
   const bibs = new Map((await db.selectFrom('bibliothek').selectAll().execute()).map((x) => [x.id, x]));
+  let geloescht = 0;
   for (const m of medien) {
     const bib = bibs.get(m.bibliothek_id)!;
-    await inPapierkorb(b, bib, relVerbinden(m.rel_pfad, m.dateiname), false, 1);
+    // Zeile sperren: löschen zwei Anfragen gleichzeitig dasselbe Foto (Doppelklick, zwei Geräte), wartet die zweite
+    // und findet es danach nicht mehr. Sonst entstanden zwei Papierkorb-Einträge oder ein Fehler 500 (Audit 2026-12, T5)
+    const erledigt = await db.transaction().execute(async (tx) => {
+      const da = await tx.selectFrom('medium').select('id').where('id', '=', m.id).forUpdate().executeTakeFirst();
+      if (!da) return false;
+      await inPapierkorb(b, bib, relVerbinden(m.rel_pfad, m.dateiname), false, 1, tx);
+      await tx.deleteFrom('medium').where('id', '=', m.id).execute();
+      return true;
+    });
+    if (!erledigt) continue;
     // Begleitdateien gehen mit in denselben Papierkorb-Eintrag? Einfacher: sie bleiben liegen, schaden nicht.
     await medienAusIndex([m.id]);
+    geloescht++;
   }
-  return medien.length;
+  return geloescht;
 }
 
 export async function papierkorbListe(b: Benutzer) {
@@ -298,9 +355,11 @@ async function schonGesichert(benutzerId: string, abdruck: Buffer) {
     .where('benutzer_id', '=', benutzerId).where('fingerabdruck', '=', abdruck).executeTakeFirst());
 }
 
-async function duplikatSuchen(bib: Bibliothek, zielRel: string, abdruck: Buffer) {
-  let q = db.selectFrom('medium as m').innerJoin('ordner as o', 'o.id', 'm.ordner_id').select('m.id')
-    .where('m.fingerabdruck', '=', abdruck).where('m.vermisst_seit', 'is', null).where('m.bibliothek_id', '=', bib.id);
+/** Gleicher Inhalt im selben Bereich? Zählt nur, was die hochladende Person auch sehen darf (sonst verriete die Antwort fremde Fotos). */
+async function duplikatSuchen(b: Benutzer, bib: Bibliothek, zielRel: string, abdruck: Buffer) {
+  let q = db.selectFrom('medium as m').innerJoin('ordner as o', 'o.id', 'm.ordner_id').innerJoin('bibliothek as b', 'b.id', 'm.bibliothek_id').select('m.id')
+    .where('m.fingerabdruck', '=', abdruck).where('m.vermisst_seit', 'is', null).where('m.bibliothek_id', '=', bib.id)
+    .where(sichtbarSql(b));
   const oben = zielRel.split('/')[0];
   if (bib.art === 'backup' && oben) {
     q = q.where((w) => w.or([w('o.rel_pfad', '=', oben), w(sql<boolean>`starts_with(o.rel_pfad, ${oben + '/'})`, '=', true)]));
@@ -335,7 +394,7 @@ export async function dateiAufnehmen(b: Benutzer, zielId: string, relUnterpfad: 
     }
     const abdruck = hash.digest();
     const imBackup = ziel.bib.art === 'backup';
-    const doppelt = await duplikatSuchen(ziel.bib, zielRel, abdruck);
+    const doppelt = await duplikatSuchen(b, ziel.bib, zielRel, abdruck);
     if (doppelt) {
       await fs.rm(temp, { force: true });
       if (imBackup) await backupMerken(b.id, abdruck);
@@ -348,8 +407,7 @@ export async function dateiAufnehmen(b: Benutzer, zielId: string, relUnterpfad: 
     }
     const zielAbs = absolut(ziel.bib.pfad, zielRel);
     await fs.mkdir(zielAbs, { recursive: true });
-    const freier = await freierName(zielAbs, name);
-    await fs.rename(temp, path.join(zielAbs, freier));
+    const freier = await exklusivAblegen(temp, zielAbs, name);
     const ordnerId = await ordnerSicherstellen(ziel.bib, zielRel);
     const stat = await fs.stat(path.join(zielAbs, freier));
     const id = await dateiAbgleichen(ziel.bib, ordnerId, zielRel, freier, stat);

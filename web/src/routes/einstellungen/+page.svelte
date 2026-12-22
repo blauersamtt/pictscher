@@ -298,6 +298,7 @@
 								<td>
 									<select
 										class="eingabe"
+										aria-label={`${t('Rolle')}: ${p.anzeigename}`}
 										value={p.ist_admin ? 'admin' : 'person'}
 										disabled={p.id === zustand.benutzer?.id}
 										onchange={(e) => personAendern(p, { istAdmin: e.currentTarget.value === 'admin' })}
@@ -507,8 +508,13 @@
 	}
 	.was {
 		flex: 1;
-		min-width: 220px;
+		min-width: min(220px, 100%);
 		display: grid;
+	}
+	/* Lange Pfade und Namen ohne Leerzeichen umbrechen statt die Seite auf dem Handy zu verbreitern (Audit 2026-12) */
+	.was > * {
+		overflow-wrap: anywhere;
+		min-width: 0;
 	}
 	dl {
 		display: grid;
